@@ -245,15 +245,12 @@ echo "--- changes ---"
 jj diff --no-pager -s
 
 echo "--- describe ---"
-# Same guidance `ghpr` feeds its model, read from the skill so the two stay one voice.
-read_skill() { awk 'BEGIN{fm=0} /^---[[:space:]]*$/{fm++; next} fm>=2{print}' "$1" 2>/dev/null; }
-pr_guidance=$(read_skill "$WORKTREE/ai/skills/commit-and-pr/SKILL.md")
+# Same skills `ghpr` feeds its model, loaded by name so the two stay one voice.
 summary=$(jj diff --no-pager --git | head -c 60000 | claude -p \
   "Read this diff to a dotfiles repo and write its PR description for the owner, who has not
    read the diff. Output a Conventional Commits title under 60 chars starting with 'ai: ', a
-   blank line, then the description. The title and description follow this guidance:
-
-   $pr_guidance
+   blank line, then the description. First load the commit-and-pr and writing-voice skills
+   with the Skill tool; the title and description follow them.
 
    Open the description with the problem in plain words, then the fix, then short
    behavior-level bullets. Then add a '## Why' section (1-3 plain sentences naming the
@@ -261,7 +258,7 @@ summary=$(jj diff --no-pager --git | head -c 60000 | claude -p \
    showing the change in real terms: a fenced before/after (path order, resolved command,
    line count, startup time) or a fenced mermaid flowchart when the point is ordering or control flow. Use only
    facts visible in the diff; if the gain is not demonstrable, say so instead of inventing
-   one. No preamble." 2>/dev/null)
+   one. No preamble." --allowed-tools Skill 2>/dev/null)
 if [ -z "$summary" ]; then
   summary="ai: nightly dotfiles review"
 fi
