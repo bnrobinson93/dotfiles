@@ -48,7 +48,9 @@ hl.env("PATH", table.concat(path_entries, ":"))
 -- Apps that always open on the same workspace. Classes are anchored so nothing
 -- else picks them up -- notably org.omarchy.agent, which is a Ghostty window
 -- under a class of its own and should stay wherever it is launched.
-o.window("^zen$", { workspace = "1" })
+-- Little Zen (Zen's link-opening popup) shares the zen class and is told apart
+-- only by its initial title, so it opens on whatever workspace is current.
+o.window({ class = "^zen$", initial_title = "negative:Little Zen" }, { workspace = "1" })
 o.window("^com\\.mitchellh\\.ghostty$", { workspace = "2" })
 o.window("^md\\.obsidian\\.Obsidian$", { workspace = "3" })
 
