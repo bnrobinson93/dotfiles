@@ -78,6 +78,7 @@
     "ctrl-b x": "pane.close",
     "ctrl-b shift-x": "tab.close",
     "ctrl-b ctrl-c": "mod.open:jump-code",
+    "ctrl-b ctrl-h": "mod.open:jump-home",
     "ctrl-b ctrl-v": "mod.open:jump-vault",
     "ctrl-b ctrl-d": "mod.open:jump-dots"
   },
