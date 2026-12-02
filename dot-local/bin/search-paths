@@ -1,11 +1,48 @@
 #!/usr/bin/env bash
-# search-paths — print the project search roots, one per line, with ~ expanded.
-# The only reader of ~/.config/search-paths.txt; the pickers call this rather than
-# parsing the file, so its format has one home.
+# search-paths [--all] [--zoxide] — print the project folders the pickers offer, one per
+# line: the pinned dirs, zoxide's list with --zoxide, then each search root's children.
+# The only reader of ~/.config/search-paths.txt, and the one place a folder gets dropped:
+# agent workspaces and the bare code dir are left out unless --all.
 
+show_all=false
+with_zoxide=false
+for arg; do
+  case $arg in
+  --all) show_all=true ;;
+  --zoxide) with_zoxide=true ;;
+  esac
+done
+
+roots=()
 config=${XDG_CONFIG_HOME:-$HOME/.config}/search-paths.txt
-# WARN: exit 0, not 1. Unstowed, a picker gets no extra roots rather than an error
-# printed into its terminal.
-[ -f "$config" ] || exit 0
+if [ -f "$config" ]; then
+  while IFS= read -r root; do
+    [ -d "$root" ] && roots+=("$root")
+  done < <(sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' -e "s|^~|$HOME|" "$config")
+fi
 
-sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' -e "s|^~|$HOME|" "$config"
+root_children() {
+  ((${#roots[@]})) || return 0
+  if command -v fd >/dev/null 2>&1; then
+    fd . "${roots[@]}" --min-depth 1 --max-depth 1 --type d
+  else
+    find "${roots[@]}" -mindepth 1 -maxdepth 1 -type d ! -name '.*'
+  fi
+}
+
+# Drops a basename of `code` or one ending in a jj agent-workspace suffix:
+# -ai, -ai2, -orch..., -exp, -explore.
+excluded='/(code|[^/]*-(ai[0-9]*|orch[^/]*|exp|explore))$'
+
+# WARN: fd ends a directory with a slash, so the strip has to come before the
+# exclusions, or the anchored pattern matches nothing.
+{
+  printf '%s\n' "$HOME/.dotfiles" "$HOME/Documents/Vault"
+  if $with_zoxide; then zoxide query -l 2>/dev/null; fi
+  root_children
+} | sed 's:/*$::' |
+  awk 'NF && !seen[$0]++' |
+  if $show_all; then cat; else grep -Ev "$excluded"; fi |
+  while IFS= read -r dir; do
+    [ -d "$dir" ] && printf '%s\n' "$dir"
+  done

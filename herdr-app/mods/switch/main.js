@@ -1,6 +1,6 @@
 // Switch — fuzzy go-to for spaces and project folders, with create-or-jump.
 // Opened with a key via `mod.open:switch`. Replaces the old herdr-select:
-// existing spaces first, then pinned dirs + zoxide + search-paths folders.
+// existing spaces first, then the folders `search-paths --zoxide` lists.
 // Enter on a folder focuses its space if one already sits there, else makes it.
 // Type to filter, ↑/↓ to move, Enter to go, Esc to leave.
 
@@ -8,14 +8,10 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { spaces, run, exec, home, theme, props, closeOverlay } from "herdr";
 
-const PINNED = [".dotfiles", "Documents/Vault", "Documents/code"];
-// Suffixes jj hands an agent workspace.
-const BLACKLIST = [/-(ai[0-9]*|orch.*|exp|explore)$/];
 const IGNORED_SEPS = /[-_.]+/g;
 const BOUNDARY_CHARS = "/-_. ";
 
-const blacklisted = (name) => BLACKLIST.some((re) => re.test(name));
-const base = (p) => p.replace(/\/+$/, "").split("/").pop();
+const base = (p) => p.split("/").pop();
 
 function shortPath(p, h) {
   if (!p) return "";
@@ -106,24 +102,12 @@ export default class Switch extends View {
 
   load(cx) {
     cx.spawn(async (cx) => {
-      const h = home();
-      const out = async (cmd, args) => {
-        try { const r = await exec(cmd, args); return r.code === 0 ? r.stdout.split("\n") : []; }
-        catch { return []; }
-      };
-      const roots = (await out("search-paths", [])).filter(Boolean);
-      const fd = roots.length ? await out("fd", [".", ...roots, "-d", "1", "-t", "d", "-E", ".Trash"]) : [];
-      const paths = [
-        ...PINNED.map((p) => `${h}/${p}`),
-        ...(await out("zoxide", ["query", "-l"])),
-        ...fd,
-      ];
-      const seen = new Set();
-      this.folders = paths
-        .map((p) => p.replace(/\/+$/, ""))
-        .filter((p) => p && !seen.has(p) && (seen.add(p), true))
-        .map((p) => ({ path: p, name: base(p) }))
-        .filter((f) => !blacklisted(f.name));
+      let paths = [];
+      try {
+        const r = await exec("search-paths", ["--zoxide"]);
+        if (r.code === 0) paths = r.stdout.split("\n").filter(Boolean);
+      } catch {}
+      this.folders = paths.map((p) => ({ path: p, name: base(p) }));
       cx.notify();
     });
   }

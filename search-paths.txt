@@ -1,6 +1,5 @@
-# Project search roots shared by sessionizer pickers (tmux-sessionizer,
-# sesh-select, vscode-sessionizer, herdr-select, kitty-select). One path per
-# line, ~ ok.
+# Project search roots. Read only by ~/.local/bin/search-paths, which every
+# folder picker calls. One path per line, ~ ok.
 ~
 ~/Documents
 ~/Downloads
