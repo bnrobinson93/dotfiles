@@ -788,7 +788,7 @@ return {
             notes_subdir = "0-Inbox",
           },
           ["place"] = {
-            notes_subdir = "3-Resources",
+            notes_subdir = "3-Resources/Places",
           },
           ["recipe"] = {
             notes_subdir = "3-Resources/Recipes",
@@ -815,7 +815,7 @@ return {
             notes_subdir = "Periodic/Monthly",
           },
           ["person"] = {
-            notes_subdir = "3-Resources",
+            notes_subdir = "3-Resources/People",
           },
           ["sermon"] = {
             notes_subdir = "2-Areas/Bible/Learning",
