@@ -1,7 +1,6 @@
 local home = os.getenv("HOME")
 local rex_cli = "/Users/brad.robinson/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 local jj_workspace_helper = home .. "/.local/bin/rex-jj-workspace"
-local search_paths = home .. "/.config/search-paths.txt"
 local legacy_labels = {
   [home .. "/.dotfiles"] = "dotfiles",
   [home .. "/Documents/code"] = "code",
@@ -74,19 +73,7 @@ trap 'if [ "$close_layer" -eq 1 ] && [ -n "$layer_id" ]; then
   "]] .. rex_cli .. [[" api call -s "$REX_SESSION" session.close_layer "{\"layer_id\":\"$layer_id\"}" >/dev/null 2>&1 || true
 fi' EXIT
 layer_id=$("]] .. rex_cli .. [[" session inspect "$REX_SESSION" --json | jq -er --arg block "$REX_BLOCK" '.windows[] | .layers[] | select(any(.blocks[]?; .block_id == $block)) | .layer_id') || true
-selected="$({
-  while IFS= read -r root || [ -n "$root" ]; do
-    case "$root" in
-      ""|\#*) continue ;;
-      "~") root="$HOME" ;;
-      "~/"*) root="$HOME/${root#\~/}" ;;
-    esac
-    [ -d "$root" ] || continue
-    printf '%s\n' "$root"
-    /usr/bin/find "$root" -mindepth 1 -maxdepth 1 -type d \
-      ! -name .git ! -name .jj ! -name node_modules -print
-  done < "]] .. search_paths .. [["
-} | sort -u | sed "s#^$HOME#~#" | fzf \
+selected="$("$HOME/.local/bin/search-paths" | sed "s#^$HOME#~#" | fzf \
   --height=100% --layout=reverse --border --prompt='Open folder> ')" || exit 0
 [ -n "$selected" ] || exit 0
 selected="${selected/#\~/$HOME}"
@@ -99,7 +86,7 @@ fi
 rex.action{
   name = "search_sessions",
   title = "Find or Open Folder Session",
-  description = "Fuzzy-find folders from ~/.config/search-paths.txt and reuse or create a Rex session.",
+  description = "Fuzzy-find the folders search-paths lists and reuse or create a Rex session.",
   keywords = "folder directory project session fuzzy search",
   run = function(ctx)
     local _, err = rex.session.new_layer{
