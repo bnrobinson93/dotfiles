@@ -7,8 +7,9 @@
 #   4. mise run stow           (redeploy symlinks from $DOTFILES; failures logged, not fatal)
 #   5. verify Claude settings  (read-only; alerts if a hook/statusLine target is missing)
 #   6. shell startup benchmark (fish vs zsh under hyperfine, fed into the review)
-#   7. claude -p               (review the tree in a throwaway workspace, make changes)
-#   8. jj git push + gh pr     (only when step 7 actually changed something; the PR body
+#   7. architecture scan       (/improve-codebase-architecture, read-only, fed into step 8)
+#   8. claude -p               (review the tree in a throwaway workspace, make changes)
+#   9. jj git push + gh pr     (only when step 8 actually changed something; the PR body
 #                               must follow the commit-and-pr skill plus a Why and a before/after)
 #
 # This script is tracked in the dotfiles repo (dot-local/bin/) and stowed to
@@ -85,7 +86,7 @@ if ! jj sync 2>&1 | grep -v '^Hint:'; then
 fi
 
 # ai/ is stowed out of this working copy, so a conflicted SKILL.md or AGENTS.md reaches
-# every agent on this box as raw conflict markers — step 7's own review included.
+# every agent on this box as raw conflict markers — the review passes below included.
 # jj records a conflict in the commit and exits 0, so the sync above cannot see one;
 # `resolve --list` is the inverted one, erroring when @ is clean.
 if conflict_paths=$(jj resolve --list 2>/dev/null); then
@@ -167,16 +168,37 @@ cd "$WORKTREE" || { alert "jj workspace vanished after creation"; exit 1; }
 # regeneration) fails with an untrusted-config error in this fresh workspace.
 mise trust -y "$WORKTREE" || true
 
-echo "--- claude review ---"
+# Before the architecture scan, so it reads the same tree the review edits.
 jj new 'trunk()' -m "ai: nightly dotfiles review" 2>&1 | grep -v '^Hint:'
 
-PROMPT_TEMPLATE=$(cat <<'PROMPT'
-You are doing an unattended nightly review of this dotfiles repository. Follow AGENTS.md.
-The working copy is a fresh commit on top of trunk; make your changes
-directly in the tree.
+echo "--- architecture review ---"
+# /improve-codebase-architecture sets disable-model-invocation: true, so it must be
+# invoked as a leading slash command in its own pass rather than via the Skill tool.
+ARCH_REVIEW="$(claude -p \
+  "/improve-codebase-architecture Run headless in this JJ workspace: use \`jj log\` instead of \`git log\`, skip writing or opening an HTML file, and stop before the interactive grilling loop. Return the ranked candidates in plain markdown, with the #1 / Top recommendation first and clearly marked. In place of the HTML visuals, give each candidate its before/after diagram as one fenced mermaid flowchart that GitHub can render." \
+  --allowed-tools 'Read,Grep,Glob,Skill,Agent,Bash(jj log:*),Bash(rg:*),Bash(fd:*)' || true)"
+if [ -z "$ARCH_REVIEW" ]; then
+  ARCH_REVIEW="unavailable"
+fi
+echo "$ARCH_REVIEW"
 
-Shell startup benchmark measured with hyperfine just before this run:
-__BENCH_RESULTS__
+echo "--- claude review ---"
+REVIEW_INSTRUCTIONS=$(cat <<'PROMPT'
+If you change anything, end your final reply with a line reading exactly `PR NOTES:`. The
+script copies everything after it into the PR description, so write no files for it:
+  - `## Architecture`, when you implement an architecture candidate: one line naming it
+    and its rank, then its mermaid before/after from the review above, corrected to match
+    what you actually built.
+  - `## Migrating an existing machine`, described under restructuring below.
+Leave out a section that does not apply.
+
+How to choose what to implement:
+  - Treat the #1 / Top recommendation from /improve-codebase-architecture above as the
+    default best candidate to implement tonight.
+  - Still check the lenses below and weigh what they surface against that top suggestion.
+    Prefer the architecture recommendation unless a lens finds something more urgent or
+    higher-leverage (a real bug, a startup regression, a broken config), or the
+    architecture recommendation fails the conservative guardrails below.
 
 Review the repo with these lenses:
   - bugs: shell quoting, unguarded commands, wrong paths, config that silently no-ops
@@ -215,9 +237,33 @@ describe it plus what you tried in the PR body instead of silently dropping it.
 
 Be conservative. This lands as a pull request that a human reviews, but it also lands on
 machines that must keep booting: prefer a small number of changes you are confident in
-over a broad sweep. Do not restructure the repo, do not mass-rename, do not bump pinned
-versions you cannot verify, and do not add a dependency without wiring up its config.
-If a machine-specific path or credential is involved, leave it alone.
+over a broad sweep. Do not bump pinned versions you cannot verify, and do not add a
+dependency without wiring up its config. If a machine-specific path or credential is
+involved, leave it alone.
+
+Restructuring (moving, renaming, splitting, or merging files, packages, or top-level
+directories) is allowed when it earns its place. Every machine deploys this repo with GNU
+Stow and picks the change up on its own `jj sync` and `mise run stow`, so a restructure
+must deploy cleanly there with no manual step, or it needs a migration guide. Dry-run the
+new tree with `stow -n -v2` and check these:
+  - The ~/.config package runs `stow -v2 .` without -R, so a file moved or deleted there
+    leaves a dangling symlink in ~/.config on every machine until someone removes it. The
+    dot-local, zsh, and dot-ssh packages restow with -R, which prunes it.
+  - A new top-level entry is stowed into ~/.config unless .stowrc ignores it.
+  - A target that is a real file or directory on another machine makes stow refuse the
+    whole package.
+  - Paths that name the moved file elsewhere (scripts, mise tasks, update-skills.sh,
+    other configs) move with it.
+
+When any machine needs more than `jj sync` and `mise run stow` (this one included, since
+tonight's earlier stow ran before your change), write the migration section of PR NOTES.
+Give it three parts, each runnable as pasted:
+  1. A check that shows whether a machine needs it, e.g. `ls -ld <old target>` and what
+     the output looks like when it does.
+  2. The commands, in order, guarded so a second run or an unaffected machine is a no-op.
+     Move untracked local files out of the way rather than deleting them.
+  3. What a finished machine looks like, e.g. `stow -n -v2 .` printing no conflicts or
+     `jj st` showing no untracked files under the moved path.
 
 If nothing meets that bar tonight, change nothing and say so. An empty night is a fine
 outcome and is preferred over churn.
@@ -229,11 +275,18 @@ It is a gate, not a judgment call, and its comments pass matters most: these nig
 arriving full of comments that narrate the change instead of earning their place.
 PROMPT
 )
-PROMPT_TEMPLATE="${PROMPT_TEMPLATE//__BENCH_RESULTS__/$BENCH_RESULTS}"
-PROMPT_TEMPLATE="${PROMPT_TEMPLATE//__SCRATCH__/$SCRATCH}"
 
-printf '%s' "$PROMPT_TEMPLATE" | claude -p --permission-mode acceptEdits \
-  --allowed-tools 'Read,Edit,Write,Grep,Glob,Skill,WebSearch,WebFetch,Bash(rg:*),Bash(fd:*),Bash(shellcheck:*),Bash(mise:*),Bash(stow -n:*),Bash(jj diff:*),Bash(jj log:*),Bash(jj st:*),Bash(fish -c:*),Bash(fish -i -c:*),Bash(zsh -c:*),Bash(zsh -i -c:*),Bash(command -v:*),Bash(hyperfine:*)'
+review_reply=$({
+  printf '%s\n\n' \
+    'You are doing an unattended nightly review of this dotfiles repository. Follow AGENTS.md. The working copy is a fresh commit on top of trunk; make your changes directly in the tree.'
+  printf 'Shell startup benchmark measured with hyperfine just before this run:\n%s\n\n' "$BENCH_RESULTS"
+  printf 'Architecture review from /improve-codebase-architecture (read-only pass just before this run):\n%s\n\n' "$ARCH_REVIEW"
+  printf '%s\n' "${REVIEW_INSTRUCTIONS//__SCRATCH__/$SCRATCH}"
+} | claude -p --permission-mode acceptEdits \
+  --allowed-tools 'Read,Edit,Write,Grep,Glob,Skill,WebSearch,WebFetch,Bash(rg:*),Bash(fd:*),Bash(shellcheck:*),Bash(mise:*),Bash(stow -n:*),Bash(jj diff:*),Bash(jj log:*),Bash(jj st:*),Bash(fish -c:*),Bash(fish -i -c:*),Bash(zsh -c:*),Bash(zsh -i -c:*),Bash(command -v:*),Bash(hyperfine:*)')
+
+echo "$review_reply"
+pr_notes=$(printf '%s\n' "$review_reply" | sed -E '0,/^[*_]*PR NOTES:[*_]*$/d')
 
 if [ -z "$(jj diff --no-pager -s)" ]; then
   echo "no changes proposed; abandoning empty commit"
@@ -274,5 +327,9 @@ fi
 echo "--- pr ---"
 gh pr create --head "$BRANCH" --base main \
   --title "$(printf '%s' "$summary" | head -1)" \
-  --body "$(printf '%s\n\n---\nOpened unattended by nightly-dotfiles.sh on %s. Nothing here has been run beyond the repo checks; review before merging.\n' "$(printf '%s' "$summary" | tail -n +2)" "$(hostname)")" \
+  --body "$(
+    printf '%s\n\n' "$(printf '%s' "$summary" | tail -n +2)"
+    [ -n "$pr_notes" ] && printf '%s\n\n' "$pr_notes"
+    printf -- '---\nOpened unattended by nightly-dotfiles.sh on %s. Nothing here has been run beyond the repo checks; review before merging.\n' "$(hostname)"
+  )" \
   2>&1 | tail -3
