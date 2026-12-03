@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Installs the Herdr app mods this setup borrows, at pinned commits, with the jj patches
-# beside this script, then writes the main-jj layout. Only the patches live in the repo:
-# the mods are other people's, and Herdr rewrites layout files on its own.
+# Installs the jj-aware Herdr app mods (unpatched jj-changes, jj-menu, jj-workspace from
+# herdr-app-jj, plus better-sidebar from herdr-mods with better-sidebar.patch), then
+# builds layouts/main-jj.json from Herdr's shipped main layout.
 #
-# Copies, not stow links: Herdr refuses a mod's `./views/*.js` import through a symlink.
-# Rerunning replaces these mod folders whole and rebuilds main-jj from the shipped main.
+# Copies, not stow links: Herdr refuses a mod's `./*.js` import through a symlink.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -33,11 +32,9 @@ fetch better "$MODS_REPO" "$MODS_REV"
 
 stage="$work/stage"
 mkdir "$stage"
-for m in jj-menu jj-status jj-workspace; do cp -R "$work/jj/mods/$m" "$stage/"; done
-for m in better-sidebar better-changes better-files better-icons; do
-  cp -R "$work/better/$m/mods/$m" "$stage/"
-done
-for p in "$here"/*.patch; do patch -s -d "$stage" -p1 <"$p"; done
+for m in jj-changes jj-menu jj-workspace; do cp -R "$work/jj/mods/$m" "$stage/"; done
+cp -R "$work/better/better-sidebar/mods/better-sidebar" "$stage/"
+patch -s -d "$stage" -p1 <"$here/better-sidebar.patch"
 
 mkdir -p "$home/mods"
 for dir in "$stage"/*/; do
@@ -48,5 +45,6 @@ for dir in "$stage"/*/; do
 done
 
 python3 "$here/layout.py" "$home"
-# Shows it in a running window; with none, pick it later with ctrl-shift-l.
+# Switching away first forces a reload when main-jj is already shown.
+herdr-app do layout.switch --name main >/dev/null 2>&1 || true
 herdr-app do layout.switch --name main-jj >/dev/null 2>&1 || true
