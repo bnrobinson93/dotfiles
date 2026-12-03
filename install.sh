@@ -35,29 +35,7 @@ brew install lazygit asciinema agg jj mise jq topgrade bat zoxide sesh dlvhdr/fo
 echo "Installing neovim via brew (you will likely want to change this)"
 brew install neovim
 
-# These config directories must exist before stow runs, or stow folds the whole
-# package directory into a symlink. Omarchy's generated state (themed/, defaults,
-# current) would land in the repo, Herdr's installed plugins would land in
-# herdr/plugins/github/, and Herdr app state would land in herdr-app/.
-# Same reason ~/.config/hypr and ~/.config/uwsm/env.d are pre-created: Omarchy
-# upgrades drop their own files into env.d.
-for path in ~/.config/herdr ~/.config/herdr-app; do
-  if [[ -L "$path" ]]; then
-    echo "$path is a symlink; move its generated state out before running install.sh" >&2
-    exit 1
-  fi
-done
-mkdir -p ~/.local ~/.config ~/.ssh ~/.config/herdr ~/.config/herdr-app ~/.config/hypr ~/.config/omarchy ~/.config/uwsm/env.d
 pushd "$(dirname -- "$0")" || exit
-mkdir -p ~/.config/herdr/plugins ~/.config/herdr/plugins/config ~/.config/herdr-app/mods
-for mod in herdr-app/mods/*/; do
-  [[ -d "$mod" ]] || continue
-  mkdir -p "$HOME/.config/herdr-app/mods/$(basename "$mod")"
-done
-for config in herdr/plugins/config/*/; do
-  [[ -d "$config" ]] || continue
-  mkdir -p "$HOME/.config/herdr/plugins/config/$(basename "$config")"
-done
 
 echo Clearing install files to avoid stow conflicts...
 for path in fish ghostty git kitty nvim mise tmux starship.toml; do
@@ -74,9 +52,8 @@ if [[ -f "$HOME/.profile" && ! -L "$HOME/.profile" ]]; then
 fi
 
 echo Populating config and local scripts...
-# `mise run stow` is these same stow invocations, and install.sh shrinks into the mise
-# tasks over time. mise reads mise/config.toml from this directory, so the tasks are
-# available before anything is stowed. PATH is extended by hand because the scripts these
+# mise reads mise/config.toml from this directory, so the tasks are available before
+# anything is stowed. PATH is extended by hand because the scripts these
 # tasks call ship in dot-local and a fresh login shell has not picked up ~/.local/bin yet.
 export PATH="$HOME/.local/bin:$PATH"
 if command -v omarchy >/dev/null 2>&1; then
