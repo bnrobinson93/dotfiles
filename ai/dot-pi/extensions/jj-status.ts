@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { basename } from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -5,6 +6,8 @@ import { truncateToWidth, type TUI, visibleWidth } from "@earendil-works/pi-tui"
 
 const FIELD_SEPARATOR = "\x1f";
 const JJ_COLORS = ["accent", "muted", "success", "text"] as const;
+const CONTEXT_WARN_TOKENS = 120_000;
+const CONTEXT_DUMB_ZONE_TOKENS = 150_000;
 
 type JjContext = {
 	fields: string[];
@@ -48,11 +51,48 @@ function usageTotals(ctx: ExtensionContext): UsageTotals {
 	return totals;
 }
 
+function shortenHome(path: string): string {
+	const home = homedir();
+	if (path === home) return "~";
+	return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+}
+
 function renderJjContext(context: JjContext, theme: ExtensionContext["ui"]["theme"]): string {
 	const separator = theme.fg("muted", " / ");
 	return context.fields
 		.map((field, index) => theme.fg(JJ_COLORS[index] ?? "text", field))
 		.join(separator);
+}
+
+function renderFallbackContext(
+	ctx: ExtensionContext,
+	gitBranch: string | null,
+	theme: ExtensionContext["ui"]["theme"],
+): string {
+	const cwd = shortenHome(ctx.cwd);
+	const branch = gitBranch ? ` (${gitBranch})` : "";
+	return theme.fg("dim", `${cwd}${branch}`);
+}
+
+function renderContextUsage(
+	ctx: ExtensionContext,
+	theme: ExtensionContext["ui"]["theme"],
+): string {
+	const contextUsage = ctx.getContextUsage();
+	const contextWindow = contextUsage?.contextWindow ?? ctx.model?.contextWindow ?? 0;
+	const tokens = contextUsage?.tokens ?? null;
+	const percent = contextUsage?.percent ?? null;
+	const tokensText = tokens === null ? "?" : formatTokens(tokens);
+	const percentText = percent === null ? "" : ` (${percent.toFixed(1)}%)`;
+	const label = `${tokensText}/${formatTokens(contextWindow)}${percentText}`;
+
+	if (tokens !== null && tokens >= CONTEXT_DUMB_ZONE_TOKENS) {
+		return theme.fg("error", label);
+	}
+	if (tokens !== null && tokens >= CONTEXT_WARN_TOKENS) {
+		return theme.fg("warning", label);
+	}
+	return theme.fg("dim", label);
 }
 
 function renderUsage(
@@ -64,9 +104,6 @@ function renderUsage(
 	const totals = usageTotals(ctx);
 	const cacheTotal = totals.input + totals.cacheRead;
 	const cacheHit = cacheTotal > 0 ? (totals.cacheRead / cacheTotal) * 100 : 0;
-	const contextUsage = ctx.getContextUsage();
-	const contextWindow = contextUsage?.contextWindow ?? ctx.model?.contextWindow ?? 0;
-	const contextPercent = contextUsage?.percent ?? 0;
 	const stats = [
 		`↑${formatTokens(totals.input)}`,
 		`↓${formatTokens(totals.output)}`,
@@ -74,10 +111,9 @@ function renderUsage(
 		`W${formatTokens(totals.cacheWrite)}`,
 		`CH${cacheHit.toFixed(1)}%`,
 		`$${totals.cost.toFixed(3)}`,
-		`${contextPercent.toFixed(1)}%/${formatTokens(contextWindow)} (auto)`,
 	].join(" ");
 	const model = ctx.model ? `(${ctx.model.provider}) ${ctx.model.id}` : "no-model";
-	const left = theme.fg("dim", stats);
+	const left = `${theme.fg("dim", stats)} ${renderContextUsage(ctx, theme)}`;
 	const right = theme.fg("dim", `${model} • ${pi.getThinkingLevel()}`);
 	const padding = " ".repeat(Math.max(1, width - visibleWidth(left) - visibleWidth(right)));
 	return truncateToWidth(left + padding + right, width);
@@ -86,12 +122,16 @@ function renderUsage(
 function renderFooter(
 	ctx: ExtensionContext,
 	pi: ExtensionAPI,
-	context: JjContext,
+	context: JjContext | undefined,
+	gitBranch: string | null,
 	theme: ExtensionContext["ui"]["theme"],
 	width: number,
 ): string[] {
+	const topLine = context
+		? renderJjContext(context, theme)
+		: renderFallbackContext(ctx, gitBranch, theme);
 	return [
-		truncateToWidth(renderJjContext(context, theme), width),
+		truncateToWidth(topLine, width),
 		renderUsage(ctx, pi, theme, width),
 	];
 }
@@ -162,16 +202,11 @@ async function readJjContext(pi: ExtensionAPI): Promise<JjContext | undefined> {
 
 export default function (pi: ExtensionAPI): void {
 	let currentContext: JjContext | undefined;
+	let activeCtx: ExtensionContext | undefined;
 	let activeTui: TUI | undefined;
 
-	const restoreDefaultFooter = (ctx: ExtensionContext) => {
-		currentContext = undefined;
-		ctx.ui.setFooter(undefined);
-		activeTui = undefined;
-	};
-
 	const installFooter = (ctx: ExtensionContext) => {
-		if (!currentContext || !ctx.hasUI) return;
+		if (!ctx.hasUI || activeTui) return;
 		ctx.ui.setFooter((tui, theme, footerData) => {
 			activeTui = tui;
 			const unsubscribe = footerData.onBranchChange(() => tui.requestRender());
@@ -181,20 +216,17 @@ export default function (pi: ExtensionAPI): void {
 					if (activeTui === tui) activeTui = undefined;
 				},
 				invalidate() {},
-				render: (width: number) => renderFooter(ctx, pi, currentContext ?? { fields: [] }, theme, width),
+				render: (width: number) =>
+					renderFooter(activeCtx ?? ctx, pi, currentContext, footerData.getGitBranch(), theme, width),
 			};
 		});
 	};
 
 	const refresh = async (ctx: ExtensionContext) => {
-		const next = await readJjContext(pi);
-		if (!next) {
-			restoreDefaultFooter(ctx);
-			return;
-		}
-		currentContext = next;
-		activeTui?.requestRender();
+		activeCtx = ctx;
+		currentContext = await readJjContext(pi);
 		installFooter(ctx);
+		activeTui?.requestRender();
 	};
 
 	pi.on("session_start", async (_event, ctx) => refresh(ctx));
