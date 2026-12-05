@@ -78,24 +78,33 @@ jobs:
           curl -sL "$url" | tar xz -C "$HOME/.local/bin" ./jj
 
           curl -fsSL https://herdr.dev/install.sh | sh
+          curl -fsSL https://mise.run | sh
 
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Stow configs
-        # Mirrors install.sh's stow block (minus ai/ agent configs, unused here)
+        # `mise run stow` runs from ~/.dotfiles. Auto-install is off because the smoke
+        # test needs none of the tools mise/config.toml pins.
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
         run: |
+          export MISE_TRUSTED_CONFIG_PATHS="$GITHUB_WORKSPACE:$HOME/.dotfiles"
           for path in fish ghostty git kitty nvim mise tmux starship.toml; do
             rm -rf "$HOME/.config/$path"
           done
-          mkdir -p ~/.local ~/.ssh
           # Runners ship /etc/skel's ~/.profile, which blocks stowing zsh/dot-profile.
           # install.sh backs the file up instead; here there is nothing worth keeping.
           rm -f "$HOME/.profile"
-          stow -v2 .
-          stow -v2 starship
-          stow -v2 --no-folding -t ~/.local -S dot-local --dotfiles
-          stow -v2 -t ~ -S zsh --dotfiles
-          stow -v2 -t ~/.ssh -S dot-ssh --dotfiles
+          ln -s "$GITHUB_WORKSPACE" ~/.dotfiles
+          mise run stow
+
+          for dir in herdr-app/mods/*/ herdr/plugins/config/*/; do
+            target="$HOME/.config/${dir%/}"
+            if [[ -L $target || ! -d $target ]]; then
+              echo "stow folded $target into a symlink"
+              exit 1
+            fi
+          done
 
           # Must match tmux.conf's TMUX_PLUGIN_MANAGER_PATH, or the config clones tpm
           # itself at load time — under the stowed https->ssh rewrite, which
