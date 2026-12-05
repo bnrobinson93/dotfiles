@@ -46,8 +46,10 @@ Personal cross-machine skills live in `~/Documents/Vault/.agents/skills/` (Synct
 machine-local skills and additive rule files live in `~/Documents/code/home/.agents/`
 (local-only, never synced to the Vault). `update-skills.sh` symlinks both skill layers into
 `~/.claude/skills`, `~/.codex/skills`, `~/.config/opencode/skills`, and `~/.pi/agent/skills`,
-and symlinks local addenda into `~/.config/ai-local/` when present. Apply
-the `writing-for-agents` skill for any edit under `ai/` or in personal skills.
+and symlinks local addenda into `~/.config/ai-local/` when present. The Vault holds skills
+still changing; a stable personal skill, such as a trimmed upstream one, goes in its harness's
+`ai/dot-*/skills/`. Apply the `writing-for-agents` skill for any edit under `ai/` or in
+personal skills.
 
 - The code bar loads only through the `simplify` skill description. Anything always-loaded
   (`AGENTS.md`) is paid on every prompt, coding or not.
