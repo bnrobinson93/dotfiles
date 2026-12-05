@@ -1,6 +1,6 @@
 ---
 name: matt-flow-design
-description: Run the Matt workflow with Figma-assisted planning and browser screenshot QA. Use when a task has a Figma design reference and the implemented UI must be visually checked before code review.
+description: Run the Matt workflow with Figma-assisted planning, browser screenshot QA, and user-level verify. Use when a task has a Figma design reference and the implemented UI must be visually checked before code review.
 ---
 
 # Matt flow with design QA
@@ -55,10 +55,16 @@ Treat browser font rendering, antialiasing, and other renderer-only differences 
 
 Completion criterion: every requested state and viewport has been captured and compared, no material visual discrepancy remains, and any unavoidable or intentional deviation is named.
 
-After `design-qa` returns aligned, run `simplify` over the final diff. If it edits the visual scope, run the affected screenshot comparisons again and repeat `simplify` until it is clean. Then run the final repository gate: `make web-test` (the documented one-shot lint, typecheck, and frontend test target) and `pnpm --dir web build` (the documented frontend build). Do not advance to review while visual QA, simplify, or either check is unresolved. For interactive changes, the implementation gate must also include a focused test of the ordinary user gesture, such as pressing Enter to submit when that is the supported path.
+After `design-qa` returns aligned, run `simplify` over the final diff. If it edits the visual scope, run the affected screenshot comparisons again and repeat `simplify` until it is clean. Then run the final repository gate: `make web-test` (the documented one-shot lint, typecheck, and frontend test target) and `pnpm --dir web build` (the documented frontend build). Do not advance to behavior verification while visual QA, simplify, or either check is unresolved. For interactive changes, the implementation gate must also include a focused test of the ordinary user gesture, such as pressing Enter to submit when that is the supported path.
 
-## 5. Continue with Matt review
+## 5. Verify behavior
 
-Run the existing `code-review` phase ephemerally with the original fixed point and approved spec paths. Include the visual QA result and any intentional deviations in the handoff. It performs the normal Standards and Spec axes and makes no edits.
+Run the `matt-workflow` verify phase, with its one implement retry. Pass the route or dev-server URL and the browser state `design-qa` used, so `verify` reuses that Helium page. `design-qa` proved each state looks right; `verify` proves each acceptance criterion works, failure paths included.
 
-Return implementation verification, visual QA status and evidence, the two review axes, and every unresolved finding. Keep the Figma or browser setup blocker explicit if the flow could not complete.
+Completion criterion: `verify` returns `PASS`.
+
+## 6. Continue with Matt review
+
+Run the existing `code-review` phase ephemerally with the original fixed point and approved spec paths. Include the visual QA and verify results and any intentional deviations in the handoff. It performs the normal Standards and Spec axes and makes no edits.
+
+Return implementation verification, visual QA status and evidence, the verify result, the two review axes, and every unresolved finding. Keep the Figma or browser setup blocker explicit if the flow could not complete.
