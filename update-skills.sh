@@ -162,7 +162,9 @@ deploy_local_ai() {
   try_quiet stow -D -d "$script_dir/ai" -t "$codex_home" dot-codex || true
 
   try stow -R -d "$script_dir/ai" -t "$claude_home" dot-claude || true
-  try stow -R -d "$script_dir/ai" -t "$pi_agent_home" dot-pi || true
+  # Unfolded so a machine-local agent copied into ~/.pi/agent/agents (the work
+  # advisor.work.md) sits beside the links instead of writing into this repo.
+  try stow -R --no-folding -d "$script_dir/ai" -t "$pi_agent_home" dot-pi || true
 
   # Prune legacy stowed ai/ links and empty skill dirs before linking directory symlinks.
   for root in "${roots[@]}"; do
