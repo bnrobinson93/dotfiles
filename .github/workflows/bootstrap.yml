@@ -25,7 +25,11 @@ jobs:
         # </dev/null makes any interactive prompt (chsh, ssh-setup) fail fast
         # instead of hanging. install.sh has no set -e, so this step passing only
         # means it ran; the smoke action holds the real assertions.
-        run: ./install.sh </dev/null
+        # `mise run stow` runs from ~/.dotfiles.
+        run: |
+          ln -s "$GITHUB_WORKSPACE" ~/.dotfiles
+          export MISE_TRUSTED_CONFIG_PATHS="$GITHUB_WORKSPACE:$HOME/.dotfiles"
+          ./install.sh </dev/null
 
       - name: Put brew on PATH for later steps
         run: echo "/home/linuxbrew/.linuxbrew/bin" >> "$GITHUB_PATH"
