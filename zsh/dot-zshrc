@@ -155,7 +155,7 @@ function ignore {
 }
 
 _jj_workspace_sync_git_env() {
-  local workspace_root workspace_base main_base main_root git_dir dir
+  local workspace_root workspace_base main_base main_root git_dir dir MATCH
   local workspace_suffix_re='-(ai[0-9]*|exp|explore)$'
 
   # Walk up for the nearest .jj marker instead of spawning `jj workspace root`:
@@ -176,9 +176,7 @@ _jj_workspace_sync_git_env() {
     return 0
   fi
 
-  main_base=${workspace_base%-ai<->}
-  main_base=${main_base%-exp}
-  main_base=${main_base%-explore}
+  main_base=${workspace_base%"$MATCH"}
   main_root="${workspace_root:h}/$main_base"
   git_dir="$main_root/.git"
 
