@@ -13,13 +13,11 @@ function __jj_workspace_sync_git_env_fast
     end
 
     set -l workspace_root $dir
-    set -l workspace_base (path basename $workspace_root)
-    if not string match -qr -- '-(ai[0-9]*|exp|explore)$' $workspace_base
+    set -l main_base (string replace -r -- '-(ai[0-9]*|exp|explore)$' '' (path basename $workspace_root))
+    or begin
         set -e GIT_DIR
         return 0
     end
-
-    set -l main_base (string replace -r -- '-(ai[0-9]+|exp|explore)$' '' $workspace_base)
     set -l main_root (path dirname $workspace_root)/$main_base
     set -l git_dir $main_root/.git
     if test -e $git_dir
