@@ -31,8 +31,8 @@ root_children() {
 }
 
 # Drops a basename of `code` or one ending in a jj agent-workspace suffix:
-# -ai, -ai2, -orch..., -exp, -explore.
-excluded='/(code|[^/]*-(ai[0-9]*|orch[^/]*|exp|explore))$'
+# -ai, -ai2, -exp, -explore.
+excluded='/(code|[^/]*-(ai[0-9]*|exp|explore))$'
 
 # WARN: fd ends a directory with a slash, so the strip has to come before the
 # exclusions, or the anchored pattern matches nothing.
