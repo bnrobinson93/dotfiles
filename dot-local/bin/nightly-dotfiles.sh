@@ -8,7 +8,8 @@
 #   5. verify Claude settings  (read-only; alerts if a hook/statusLine target is missing)
 #   6. shell startup benchmark (fish vs zsh under hyperfine, fed into the review)
 #   7. architecture scan       (/improve-codebase-architecture, read-only, fed into step 8)
-#   8. claude -p               (review the tree in a throwaway workspace, make changes)
+#   8. claude -p               (review the tree in a throwaway workspace, make changes;
+#                               Bash runs sandboxed, `live` tests the change for real)
 #   9. jj git push + gh pr     (only when step 8 actually changed something; the PR body
 #                               must follow the commit-and-pr skill plus a Why and a before/after)
 #
@@ -47,6 +48,27 @@ WORKTREE_NAME="$(basename "$WORKTREE")"
 SCRATCH="$HOME/opt/nightly-scratch"
 BRANCH="ai/nightly-$(date +%Y-%m-%d)"
 
+# `nightly-dotfiles.sh live <cmd> [args]`: the review's way to run its change for real.
+# Every stowed symlink on this box points into $DOTFILES, so pointing the main checkout at
+# the review's commit makes the change live. Swaps back on exit; `jj edit` by commit id
+# restores even an empty @ that jj abandoned when the checkout moved off it.
+# WARN: keep this whole branch inside the `if` and ending in `exit`. The swap rewrites this
+# very file; bash has already parsed the compound command, so it never reads the new bytes.
+if [ "${1:-}" = live ]; then
+  shift
+  if [ -z "${NIGHTLY_REVIEW:-}" ] || flock -n "$LOCK" true; then
+    echo "live: only the nightly review may swap the main checkout" >&2
+    exit 2
+  fi
+  rev=$(cd "$WORKTREE" && jj log --no-graph -r @ -T commit_id) || exit 1
+  cd "$DOTFILES" || exit 1
+  prev=$(jj log --no-graph -r @ -T commit_id) || exit 1
+  jj new "$rev" >/dev/null 2>&1 || { echo "live: could not check out $rev" >&2; exit 1; }
+  trap 'jj edit "$prev" >/dev/null 2>&1 || echo "live: FAILED to restore $DOTFILES to $prev" >&2' EXIT
+  "$@"
+  exit
+fi
+
 mkdir -p "$LOG_DIR" "$SCRATCH"
 exec >>"$LOG" 2>&1
 echo "=== $(date -Is) start ==="
@@ -70,6 +92,16 @@ alert() {
       "$(hostname)" "$(date -Is)" "$(tail -40 "$LOG")")" 2>&1 | tail -1
 }
 
+# Closes alert()'s issue once its check passes again, so an open issue is a live failure.
+clear_alert() {
+  local title="nightly-dotfiles: $1" number
+  command -v gh >/dev/null 2>&1 || return 0
+  number=$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number' 2>/dev/null)
+  [ -n "$number" ] || return 0
+  echo "CLEARED: $title"
+  gh issue close "$number" --comment "The check passed again on $(hostname) at $(date -Is)." 2>&1 | tail -1
+}
+
 cleanup() {
   cd "$DOTFILES" || return
   if [ -e "$WORKTREE" ]; then
@@ -89,9 +121,12 @@ fi
 # every agent on this box as raw conflict markers — the review passes below included.
 # jj records a conflict in the commit and exits 0, so the sync above cannot see one;
 # `resolve --list` is the inverted one, erroring when @ is clean.
+conflict_alert="unresolved conflicts in the main checkout; stowed agent config is serving conflict markers"
 if conflict_paths=$(jj resolve --list 2>/dev/null); then
   echo "$conflict_paths"
-  alert "unresolved conflicts in the main checkout; stowed agent config is serving conflict markers"
+  alert "$conflict_alert"
+else
+  clear_alert "$conflict_alert"
 fi
 
 # Built-ins, not `mise run update`: that task shells out to topgrade, which comes from brew,
@@ -120,8 +155,11 @@ if ! mise run stow 2>&1 | grep -viE '^\s+(level|LINK|UNLINK|.* does not need|.* 
 fi
 
 echo "--- verify Claude settings ---"
-if ! "$DOTFILES/update-skills.sh" --verify-claude-settings 2>&1; then
-  alert "Claude settings.json has a stale hook or statusLine entry"
+settings_alert="Claude settings.json has a stale hook or statusLine entry"
+if "$DOTFILES/update-skills.sh" --verify-claude-settings 2>&1; then
+  clear_alert "$settings_alert"
+else
+  alert "$settings_alert"
 fi
 
 echo "--- shell startup benchmark ---"
@@ -140,6 +178,49 @@ if [ ${#bench_cmds[@]} -gt 0 ] && command -v hyperfine >/dev/null 2>&1; then
   BENCH_RESULTS="$(hyperfine --warmup 3 -N --style basic "${bench_cmds[@]}" 2>&1)"
 fi
 echo "$BENCH_RESULTS"
+bench_alert="shell startup benchmark unavailable (hyperfine or the shells missing)"
+if [ "$BENCH_RESULTS" = unavailable ]; then
+  alert "$bench_alert"
+else
+  clear_alert "$bench_alert"
+fi
+
+echo "--- questions ---"
+# The review asks Brad in Discussions when a candidate needs his decision; open threads and
+# his replies go into its prompt. The script posts as Brad too, so its own comments start
+# with NIGHTLY_MARK and never read as answers.
+QUESTION_CATEGORY="q-a"
+NIGHTLY_MARK="🤖 nightly:"
+fetch_questions() {
+  gh api graphql -f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" -f slug="$QUESTION_CATEGORY" -f query='
+    query($owner: String!, $name: String!, $slug: String!) {
+      repository(owner: $owner, name: $name) {
+        id
+        discussionCategory(slug: $slug) { id }
+        discussions(first: 50, states: [OPEN]) {
+          nodes { id title body url category { slug } comments(first: 50) { nodes { body } } }
+        }
+      }
+    }' 2>/dev/null |
+    jq --arg slug "$QUESTION_CATEGORY" '.data.repository | .discussions = [.discussions.nodes[] | select(.category.slug == $slug)]'
+}
+
+# A thread the review acted on carries a marked comment linking the PR; close it once that merged.
+fetch_questions | jq -r --arg mark "$NIGHTLY_MARK" '.discussions[]
+  | [.id, ([.comments.nodes[].body | select(startswith($mark))
+            | capture("(?<u>https://github\\.com/[^ )]+/pull/[0-9]+)").u] | last // empty)] | @tsv' |
+  while IFS=$'\t' read -r id pr_url; do
+    [ -n "$pr_url" ] && [ "$(gh pr view "$pr_url" --json state --jq .state 2>/dev/null)" = MERGED ] || continue
+    gh api graphql -f id="$id" --jq '"closed question: " + .data.closeDiscussion.discussion.url' -f query='
+      mutation($id: ID!) { closeDiscussion(input: {discussionId: $id, reason: RESOLVED}) { discussion { url } } }'
+  done
+
+questions_json=$(fetch_questions)
+OPEN_QUESTIONS=$(printf '%s' "$questions_json" | jq -r --arg mark "$NIGHTLY_MARK" '.discussions[]
+  | "### \(.title)\n\(.url)\n\n\(.body)\n\nBrad'\''s replies:\n"
+    + ([.comments.nodes[].body | select(startswith($mark) | not) | "- " + .]
+       | if length == 0 then "none yet" else join("\n") end) + "\n"')
+echo "${OPEN_QUESTIONS:-none open}" | grep '^### ' || true
 
 open_pr=$(gh pr list --state open --json number,headRefName \
   --jq '[.[] | select(.headRefName | startswith("ai/nightly-"))] | first | .number' 2>/dev/null)
@@ -152,6 +233,13 @@ if ! command -v claude >/dev/null 2>&1; then
   echo "claude not installed; skipping review"
   exit 0
 fi
+
+# Without these the sandbox turns itself off and every Bash call waits on an approval.
+for dep in bwrap socat; do
+  command -v "$dep" >/dev/null 2>&1 && continue
+  alert "review sandbox needs $dep; skipping review"
+  exit 0
+done
 
 echo "--- workspace ---"
 rm -rf "$WORKTREE"
@@ -183,16 +271,80 @@ fi
 echo "$ARCH_REVIEW"
 
 echo "--- claude review ---"
+# Bash runs sandboxed: writes land only in the workspace, scratch, the shared jj store, and
+# caches. `live` runs unsandboxed because it
+# moves the main checkout. The deny list binds the agent only; this script pushes and opens
+# the PR itself.
+REVIEW_SETTINGS="$SCRATCH/.review-settings.json"
+cat >"$REVIEW_SETTINGS" <<JSON
+{
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "excludedCommands": ["nightly-dotfiles.sh live *"],
+    "filesystem": {
+      "allowWrite": ["$WORKTREE", "$SCRATCH", "$DOTFILES/.jj/repo", "$HOME/.cache"]
+    },
+    "network": {
+      "allowedDomains": ["github.com", "api.github.com", "*.githubusercontent.com", "mise-versions.jdx.dev"]
+    }
+  },
+  "permissions": {
+    "allow": ["Bash(nightly-dotfiles.sh live:*)"],
+    "deny": [
+      "Bash(jj git push:*)", "Bash(git push:*)", "Bash(jj workspace:*)",
+      "Bash(gh pr create:*)", "Bash(gh pr merge:*)", "Bash(gh issue:*)", "Bash(gh api:*)",
+      "Bash(systemctl:*)"
+    ]
+  }
+}
+JSON
 REVIEW_INSTRUCTIONS=$(cat <<'PROMPT'
-If you change anything, end your final reply with a line reading exactly `PR NOTES:`. The
-script copies everything after it into the PR description, so write no files for it:
+If you change anything, end your final reply with a line reading exactly `PR NOTES:`. A
+separate pass writes the PR's summary from the diff; the script appends only these `##`
+sections from your notes, so write no files for them, and anything else there is dropped:
+  - `## Tested`: each `live` check you ran and what it printed.
+  - `## Not tested`: what you could not check, and the commands Brad runs to check it by
+    hand, with the output he should see.
+  - `## Not done`: a candidate you chose not to land tonight, and why.
+  - `## Machine notes`: something wrong with this box rather than the repo (a missing shim,
+    a stale install), with the command that fixes it. Leave the box as you found it.
   - `## Architecture`, when you implement an architecture candidate: one line naming it
     and its rank, then its mermaid before/after from the review above, corrected to match
     what you actually built.
   - `## Migrating an existing machine`, described under restructuring below.
+  - `## Decisions`: each answered question you acted on, as its discussion URL and one line
+    on what you did.
 Leave out a section that does not apply.
 
+Asking Brad: when the best candidate hinges on a choice only Brad can make (keep or remove
+a feature, a UX trade-off, a convention), ask rather than choose. Put this block before
+`PR NOTES:`, or last if you changed nothing; the script posts it as a GitHub Discussion:
+
+    QUESTION: <one-line title naming the decision>
+    <the candidate in full as the architecture review gave it, diagram included, then the
+    options, what each costs, and the one you recommend>
+    END QUESTION
+
+Ask at most one question a night, never one already open below, and then pick other work
+that does not depend on the answer.
+
+Testing for real: `nightly-dotfiles.sh live <cmd> [args]` points the main checkout, which
+every stowed symlink on this box resolves into, at your working copy, runs the command, and
+points it back. Edited files go live; a new file goes live only inside a directory stow
+folded into one symlink. Run every change through it before you hand back: `live fish -i -c
+'…'`, `live zsh -i -c '…'`, `live hyperfine …`. Give `live` a Bash call of its own, with
+no `;`, `&&`, or pipe around it: only a bare call runs outside the sandbox, and a chained
+one fails on a read-only `.jj/working_copy`. Each call swaps back when it exits, so a
+check starts and finishes inside one call. For a check that needs a real terminal (a key
+binding, a prompt, a picker), write a driver script to __SCRATCH__ that opens a pane with
+`herdr pane split`, drives it with `herdr pane send-text` / `send-keys` / `wait-output`,
+reads it with `herdr pane read`, and closes the pane; run it as `live bash <script>`.
+
 How to choose what to implement:
+  - An open question above that Brad has replied to is his decision: act on it before
+    anything else. Leave the candidate behind an unanswered question alone.
   - Treat the #1 / Top recommendation from /improve-codebase-architecture above as the
     default best candidate to implement tonight.
   - Still check the lenses below and weigh what they surface against that top suggestion.
@@ -230,7 +382,8 @@ prototype skill and write the throwaway test to __SCRATCH__ (a fixed scratch dir
 that survives between nightly runs — NOT the repo, and NOT cleaned up automatically).
 Name it with today's date and the question it answers, e.g.
 __SCRATCH__/YYYY-MM-DD-fish-abbr-vs-zsh-alias.sh, so a human skimming that directory
-later understands what it was for. If the prototype validates the idea, fold the real
+later understands what it was for. A prototype exercises the shipped file through `live`,
+never a pasted copy of its logic. If the prototype validates the idea, fold the real
 change into this tree as a normal diff. If it doesn't, or you're validating something you
 can't safely automate (installing an unseen binary), leave the idea out of the diff and
 describe it plus what you tried in the PR body instead of silently dropping it.
@@ -268,8 +421,6 @@ Give it three parts, each runnable as pasted:
 If nothing meets that bar tonight, change nothing and say so. An empty night is a fine
 outcome and is preferred over churn.
 
-If multiple, completely different things are worth doing, create separate bookmarks and PRs against main.
-
 Before finalizing, invoke the simplify skill and apply it to every diff you are leaving behind.
 It is a gate, not a judgment call, and its comments pass matters most: these nightly PRs keep
 arriving full of comments that narrate the change instead of earning their place.
@@ -281,12 +432,34 @@ review_reply=$({
     'You are doing an unattended nightly review of this dotfiles repository. Follow AGENTS.md. The working copy is a fresh commit on top of trunk; make your changes directly in the tree.'
   printf 'Shell startup benchmark measured with hyperfine just before this run:\n%s\n\n' "$BENCH_RESULTS"
   printf 'Architecture review from /improve-codebase-architecture (read-only pass just before this run):\n%s\n\n' "$ARCH_REVIEW"
+  printf 'Open questions to Brad in GitHub Discussions, with his replies:\n%s\n\n' "${OPEN_QUESTIONS:-none}"
   printf '%s\n' "${REVIEW_INSTRUCTIONS//__SCRATCH__/$SCRATCH}"
-} | claude -p --permission-mode acceptEdits \
-  --allowed-tools 'Read,Edit,Write,Grep,Glob,Skill,WebSearch,WebFetch,Bash(rg:*),Bash(fd:*),Bash(shellcheck:*),Bash(mise:*),Bash(stow -n:*),Bash(jj diff:*),Bash(jj log:*),Bash(jj st:*),Bash(fish -c:*),Bash(fish -i -c:*),Bash(zsh -c:*),Bash(zsh -i -c:*),Bash(command -v:*),Bash(hyperfine:*)')
+} | NIGHTLY_REVIEW=1 claude -p --permission-mode acceptEdits \
+  --settings "$REVIEW_SETTINGS" --add-dir "$SCRATCH" \
+  --allowed-tools 'Read,Edit,Write,Grep,Glob,Skill,WebSearch,WebFetch')
 
 echo "$review_reply"
-pr_notes=$(printf '%s\n' "$review_reply" | sed -E '0,/^[*_]*PR NOTES:[*_]*$/d')
+# Only the named sections: the review tends to restate the summary the describe pass writes.
+pr_notes=$(printf '%s\n' "$review_reply" | sed -E '0,/^[*_]*PR NOTES:[*_]*$/d' |
+  awk '/^## /{ keep = /^## (Tested|Not tested|Not done|Machine notes|Architecture|Migrating an existing machine|Decisions)$/ } keep')
+
+question_title=$(printf '%s\n' "$review_reply" | sed -nE 's/^[*_]*QUESTION:[*_]* *//p' | head -1)
+if [ -n "$question_title" ]; then
+  echo "--- ask ---"
+  if printf '%s' "$questions_json" | jq -e --arg t "$question_title" 'any(.discussions[]; .title == $t)' >/dev/null; then
+    echo "already open: $question_title"
+  else
+    question_body=$(printf '%s\n' "$review_reply" | awk '/^[*_]*QUESTION:/ { inside = 1; next } /^[*_]*END QUESTION[*_]*$/ { inside = 0 } inside')
+    gh api graphql --jq '"asked: " + .data.createDiscussion.discussion.url' \
+      -f repo="$(printf '%s' "$questions_json" | jq -r .id)" \
+      -f category="$(printf '%s' "$questions_json" | jq -r .discussionCategory.id)" \
+      -f title="$question_title" \
+      -f body="$(printf '%s\n\n---\nAsked by nightly-dotfiles.sh on %s. Reply here: the next run reads every comment that does not start with `%s`.\n' \
+        "$question_body" "$(hostname)" "$NIGHTLY_MARK")" \
+      -f query='mutation($repo: ID!, $category: ID!, $title: String!, $body: String!) {
+        createDiscussion(input: {repositoryId: $repo, categoryId: $category, title: $title, body: $body}) { discussion { url } } }'
+  fi
+fi
 
 if [ -z "$(jj diff --no-pager -s)" ]; then
   echo "no changes proposed; abandoning empty commit"
@@ -310,8 +483,12 @@ summary=$(jj diff --no-pager --git | head -c 60000 | claude -p \
    concrete failure, cost, or confusion this removes) and a '## Before / after' section
    showing the change in real terms: a fenced before/after (path order, resolved command,
    line count, startup time) or a fenced mermaid flowchart when the point is ordering or control flow. Use only
-   facts visible in the diff; if the gain is not demonstrable, say so instead of inventing
-   one. No preamble." --allowed-tools Skill 2>/dev/null)
+   facts visible in the diff or in the reviewer's notes below, which the PR carries after
+   your description: take measurements from them rather than restating them, and if the
+   gain is not demonstrable, say so instead of inventing one. No preamble.
+
+   Reviewer's notes:
+   ${pr_notes:-none}" --allowed-tools Skill 2>/dev/null)
 if [ -z "$summary" ]; then
   summary="ai: nightly dotfiles review"
 fi
@@ -325,11 +502,23 @@ if ! jj git push -b "$BRANCH" 2>&1 | grep -v '^Hint:'; then
 fi
 
 echo "--- pr ---"
-gh pr create --head "$BRANCH" --base main \
+pr_out=$(gh pr create --head "$BRANCH" --base main \
   --title "$(printf '%s' "$summary" | head -1)" \
   --body "$(
     printf '%s\n\n' "$(printf '%s' "$summary" | tail -n +2)"
     [ -n "$pr_notes" ] && printf '%s\n\n' "$pr_notes"
-    printf -- '---\nOpened unattended by nightly-dotfiles.sh on %s. Nothing here has been run beyond the repo checks; review before merging.\n' "$(hostname)"
+    printf -- '---\nOpened unattended by nightly-dotfiles.sh on %s; review before merging.\n' "$(hostname)"
   )" \
-  2>&1 | tail -3
+  2>&1 | tail -3)
+echo "$pr_out"
+pr_url=$(printf '%s\n' "$pr_out" | grep -oE 'https://github\.com/[^ ]+/pull/[0-9]+' | tail -1)
+
+# Links each answered question to the PR; the next run after it merges closes the thread.
+[ -n "$pr_url" ] && printf '%s\n' "$pr_notes" | grep -oE "https://github\.com/$GH_REPO/discussions/[0-9]+" | sort -u |
+  while read -r url; do
+    id=$(printf '%s' "$questions_json" | jq -r --arg u "$url" '.discussions[] | select(.url == $u) | .id')
+    [ -n "$id" ] || continue
+    gh api graphql -f id="$id" -f body="$NIGHTLY_MARK acted on in $pr_url; this closes once it merges." \
+      --jq '"linked: " + .data.addDiscussionComment.comment.url' -f query='
+      mutation($id: ID!, $body: String!) { addDiscussionComment(input: {discussionId: $id, body: $body}) { comment { url } } }'
+  done
