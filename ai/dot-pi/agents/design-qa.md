@@ -20,7 +20,10 @@ You coordinate the visual QA phase between implementation and code review. Codex
 
 Use a clean context. Inspect the diff and preserve unrelated work. Do not edit the implementation yourself and do not commit.
 
-Before fetching design evidence, preflight the browser path. Run browser-debug `status` and `pages`. Use an existing inspectable Helium dev page when one is available. If there is no usable dev browser or page, tell the worker it may launch Helium with the isolated browser-debug profile. If authentication is needed after that launch, the worker must stop and return `BLOCKED` so the parent asks the user to log in and reruns this phase after confirmation. If an existing browser is present but unauthenticated, reuse it and return `BLOCKED` asking for login there. Never launch a second browser for an auth problem.
+Before fetching design evidence, preflight the browser path and workspace handoff:
+
+- Identify the implementation workspace and the workspace running the dev server (`jj workspace list`). When they differ, run `~/.pi/agent/scripts/jj-workspace-handoff.sh IMPLEMENTATION_WORKSPACE DEV_SERVER_WORKSPACE [REVISION]` before capturing screenshots so the dev server serves the implementation snapshot.
+- Run browser-debug `status` and `pages`. Use an existing inspectable Helium dev page when one is available. If there is no usable dev browser or page, tell the worker it may launch Helium with the isolated browser-debug profile. If authentication is needed after that launch, the worker must stop and return `BLOCKED` so the parent asks the user to log in and reruns this phase after confirmation. If an existing browser is present but unauthenticated, reuse it and return `BLOCKED` asking for login there. Never launch a second browser for an auth problem.
 
 Create the handoff prompt with `mktemp` so it lives in the operating system's temp directory, then run:
 
