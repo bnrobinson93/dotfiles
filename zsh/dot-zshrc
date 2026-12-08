@@ -1,6 +1,11 @@
 autoload -Uz compinit
 [[ ! -d "$HOME/.cache/zsh" ]] && mkdir -p "$HOME/.cache/zsh"
-compinit -C -d "$HOME/.cache/zsh/zcompdump-$ZSH_VERSION"
+_zcompdump="$HOME/.cache/zsh/zcompdump-$ZSH_VERSION"
+compinit -C -d "$_zcompdump"
+# PERF: compinit sources the dump through its .zwc when that is newer; sourcing
+# the plain 50KB dump cost ~10ms of a ~38ms start on the Pi.
+[[ "$_zcompdump.zwc" -nt "$_zcompdump" ]] || zcompile "$_zcompdump"
+unset _zcompdump
 
 export LANG=en_US.UTF-8
 if [[ -n $SSH_CONNECTION ]]; then
