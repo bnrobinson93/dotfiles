@@ -2,7 +2,7 @@
 # the bare ~/Documents/code dir, the rest the agent workspace suffixes. Keep in
 # step with the exclusion in ~/.local/bin/search-paths; a bare "-ai" hides real
 # projects too, like vertex-ai-demo.
-blacklist = ["^code$", "-(ai[0-9]*|orch.*|exp|explore)$"]
+blacklist = ["^code$", "-(ai[0-9]*|exp|explore)$"]
 
 [[session]]
 name = "Vault"
