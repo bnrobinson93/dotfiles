@@ -7,3 +7,9 @@ key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEue29p9rw3Auo+JQVEHydzJyEsMir+EFKQVn
 --when.repositories = ["~/.dotfiles"]
 [--scope.signing]
 key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOIidIqt1fDMmhx1KUyCyKduIJCcJMhQk+f5vd6JEjsO"
+
+[[--scope]]
+--when.hostnames = ["brad.robinson"]
+--when.repositories = ["~/Documents/code"]
+[--scope.git]
+private-commits = "description(glob:'wip:*') | description(glob:'private:*') | bookmarks(glob:'temp/*')"
