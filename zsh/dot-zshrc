@@ -79,7 +79,7 @@ if type atuin >/dev/null 2>&1; then
     export ATUIN_SESSION="${$(</proc/sys/kernel/random/uuid)//-/}"
     export ATUIN_SHLVL=$SHLVL
   fi
-  __cache_gen "$HOME/.cache/zsh/atuin_init.zsh" atuin atuin init zsh --disable-up-arrow
+  __cache_gen "$HOME/.cache/zsh/atuin_init.zsh" atuin atuin init zsh
   source "$HOME/.cache/zsh/atuin_init.zsh"
 fi
 

@@ -36,9 +36,9 @@ if not set -q ATUIN_SESSION; or test "$ATUIN_SHLVL" != "$SHLVL"
     end
 end
 
-# Up-arrow stays fish's own history; atuin owns ctrl-r (see
-# fish_user_key_bindings.fish).
-__cache_gen $cache_dir/atuin.fish atuin atuin init fish --disable-up-arrow
+# Up-arrow stays fish's own history (bind_up_arrow = false in atuin/config.toml);
+# atuin owns ctrl-r (see fish_user_key_bindings.fish).
+__cache_gen $cache_dir/atuin.fish atuin atuin init fish
 and source $cache_dir/atuin.fish
 
 # Generated onto fish_complete_path so fish autoloads them on first

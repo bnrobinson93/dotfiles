@@ -40,6 +40,10 @@
 ## possible values: prefix, fulltext, fuzzy, skim
 # search_mode = "fuzzy"
 
+# Up-arrow stays the shell's own history; Ctrl-R is Atuin; keep Ctrl-T free for fzf.
+bind_up_arrow = false
+bind_ai_resume = false
+
 ## which filter mode to use by default
 ## possible values: "global", "host", "session", "session-preload", "directory", "workspace"
 ## consider using search.filters to customize the enablement and order of filter modes
@@ -230,10 +234,9 @@ common_prefix = ["sudo"]
 # accept_with_backspace = false
 
 [sync]
-# Enable sync v2 by default
-# This ensures that sync v2 is enabled for new installs only
-# In a later release it will become the default across the board
-records = true
+## How this machine syncs encrypted records with the sync server.
+## possible values: full, upload, download, off
+# mode = "full"
 
 [preview]
 ## which preview strategy to use to calculate the preview height (respects max_preview_height).
