@@ -14,7 +14,7 @@ auto_prune = false
 [tools]
 bun = "latest"
 buf = "latest"
-fzf = "0.70.0"
+fzf = "latest"
 go = "latest"
 node = "latest"
 rust = "latest"
@@ -34,7 +34,7 @@ shellcheck = "latest"
 pi = "latest"
 opencode = "latest"
 herdr = "latest"
-atuin = "18.23.0"
+atuin = "latest"
 "npm:pnpm" = "latest"
 
 # Dotfiles tasks — runnable from anywhere: `mise run stow`, `mise run skills`, ...
