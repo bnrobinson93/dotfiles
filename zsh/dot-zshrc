@@ -27,13 +27,15 @@ export LESSUTFCHARDEF="E000-F8FF:p,F0000-FFFFD:p,100000-10FFFD:p"
 if [[ -o interactive ]]; then
   alias vi=$EDITOR
 
-  # uu-cut's -c counts bytes where GNU counts characters, so multibyte input
+  # uutils' cut -c counts bytes where GNU counts characters, so multibyte input
   # truncates differently - accepted, it matches how Go indexes strings. sort is
   # excluded: slower than GNU, and its collation changes sort | uniq output.
-  for _uu in uniq tac base64 cut; do
-    (( $+commands[uu-$_uu] )) && alias $_uu="uu-$_uu"
-  done
-  unset _uu
+  if (( $+commands[coreutils] )); then
+    for _uu in uniq tac base64 cut; do
+      alias $_uu="coreutils $_uu"
+    done
+    unset _uu
+  fi
 
   # `sudo ` trails a space so the next word still alias-expands to nala.
   type nala >/dev/null 2>&1 && { alias sudo='sudo '; alias apt=nala; }

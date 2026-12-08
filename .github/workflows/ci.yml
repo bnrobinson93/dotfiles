@@ -17,13 +17,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Shellcheck bash scripts
         # Shebang-sniff so non-bash files in dot-local/bin (python, etc.) are skipped.
         # Severity=error only: keep signal high, avoid style-nit coupling to every script edit.
         run: |
-          mapfile -t files < <(awk 'FNR==1 && /^#!.*(bash|\/sh)/ { print FILENAME }' ./*.sh dot-local/bin/* 2>/dev/null | sort -u)
+          mapfile -t files < <(awk 'FNR==1 && /^#!.*(bash|\/sh)/ { print FILENAME }' ./*.sh dot-local/bin/* setup/*.sh setup/*/*.sh 2>/dev/null | sort -u)
           printf 'checking: %s\n' "${files[@]}"
           shellcheck -S error "${files[@]}"
 
@@ -52,52 +52,34 @@ jobs:
             grep -qF "$entry" /tmp/pi-stow.log || { echo "ai/dot-pi would not deploy: $entry"; exit 1; }
           done
 
-  smoke:
-    name: Stow + smoke test
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+  install:
+    # The same install.sh a new machine runs, on both architectures: the Pi is arm64.
+    name: install.sh + smoke test (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - name: Install tools (slim — no install.sh)
-        # Just what the smoke tests exercise: apt where current enough, prebuilt
-        # binaries where not. Full install.sh is covered weekly by bootstrap.yml.
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q fish zsh tmux stow jq
-
-          curl -sS https://starship.rs/install.sh | sh -s -- --yes
-
-          # apt neovim too old for LazyVim; use official release build
-          curl -sL https://github.com/neovim/neovim/releases/latest/download/nvim-linux-x86_64.tar.gz | sudo tar xz -C /opt
-          echo "/opt/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
-
-          mkdir -p "$HOME/.local/bin"
-          url=$(curl -s https://api.github.com/repos/jj-vcs/jj/releases/latest |
-            jq -r '.assets[] | select(.name | endswith("x86_64-unknown-linux-musl.tar.gz")) | .browser_download_url')
-          curl -sL "$url" | tar xz -C "$HOME/.local/bin" ./jj
-
-          curl -fsSL https://herdr.dev/install.sh | sh
-          curl -fsSL https://mise.run | sh
-
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Stow configs
-        # `mise run stow` runs from ~/.dotfiles. Auto-install is off because the smoke
-        # test needs none of the tools mise/config.toml pins.
+      - name: Run install.sh
+        # The token lifts mise's GitHub API lookups off the shared runner IP's
+        # anonymous rate limit.
         env:
-          MISE_TASK_RUN_AUTO_INSTALL: "false"
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          export MISE_TRUSTED_CONFIG_PATHS="$GITHUB_WORKSPACE:$HOME/.dotfiles"
-          for path in fish ghostty git kitty nvim mise tmux starship.toml; do
-            rm -rf "$HOME/.config/$path"
-          done
-          # Runners ship /etc/skel's ~/.profile, which blocks stowing zsh/dot-profile.
-          # install.sh backs the file up instead; here there is nothing worth keeping.
-          rm -f "$HOME/.profile"
           ln -s "$GITHUB_WORKSPACE" ~/.dotfiles
-          mise run stow
+          ./install.sh </dev/null
 
+      - name: Put mise on PATH for later steps
+        run: |
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
+
+      - name: Stow did not fold app state into the repo
+        run: |
           for dir in herdr-app/mods/*/ herdr/plugins/config/*/; do
             target="$HOME/.config/${dir%/}"
             if [[ -L $target || ! -d $target ]]; then
@@ -106,9 +88,10 @@ jobs:
             fi
           done
 
-          # Must match tmux.conf's TMUX_PLUGIN_MANAGER_PATH, or the config clones tpm
-          # itself at load time — under the stowed https->ssh rewrite, which
-          # GIT_CONFIG_GLOBAL=/dev/null only disables for this step.
+      - name: Install tpm
+        # Must match tmux.conf's TMUX_PLUGIN_MANAGER_PATH, or the config clones tpm
+        # itself at load time — under the stowed https->ssh rewrite.
+        run: |
           GIT_CONFIG_GLOBAL=/dev/null git clone --depth 1 https://github.com/tmux-plugins/tpm \
             ~/.local/share/tmux/plugins/tpm
 

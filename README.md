@@ -2,31 +2,30 @@
 
 Contains all the dotfiles that I use in my development environment.
 
-## Install Tools - Requirements
+## Install
 
-- git - `sudo apt install git`
-- **Shell** (choose one):
-  - zsh - `sudo apt install zsh`
-  - fish - `sudo apt install fish` (modern alternative, ~2x faster startup)
-- bat - `brew install bat`
-- starship - `curl -sS https://starship.rs/install.sh | sh`
-- neovim - [See more](https://github.com/neovim/neovim/blob/master/INSTALL.md)
-  - Make sure to install tree sitter CLI: `brew install tree-sitter-cli`
-  - Make sure you have a C compiler
-  - Make sure that `npm` or similar is installed
-- fzf - `sudo apt install fzf`
-- jq - `sudo apt install jq`
-- ripgrep - `sudo apt install ripgrep`
-- lazygit - `brew install lazygit`
-- tmux - `sudo apt install tmux`
-- tpm - `git clone https://github.com/tmux-plugins/tpm ~/.config/tmux/plugins/tpm`
-- stow - `sudo apt install stow`
-- Asciinema - `brew install asciinema agg`
-- Zoxide - `brew install zoxide`
-- mise - `brew install mise` (runtimes + task runner: `mise tasks`)
-- topgrade - `brew install topgrade` (one-command updater for everything)
-- sesh - `brew install sesh`
-- herdr - `brew install herdr`
+```sh
+git clone https://github.com/bnrobinson93/dotfiles ~/.dotfiles
+~/.dotfiles/install.sh
+```
+
+`install.sh` installs the system packages (apt or pacman) and mise, then runs
+`mise run bootstrap`, which runs these in order:
+
+| Task | Does |
+| --- | --- |
+| `setup:tools` | every tool in `mise/config.toml` (neovim, jj, starship, ...) |
+| `setup:config` | stow the configs, plus the global git ignores |
+| `setup:shell` | fish plugins; fish as login shell |
+| `setup:identity` | git/jj overrides from the Vault, `gh auth login`, and SSH keys |
+| `setup:agents` | `setup:ai` (harness config for Claude, Codex, OpenCode, Pi), then `setup:skills` (Vault, home, and upstream skills; Claude plugins) |
+| `setup:apps` | Herdr plugins; Omarchy plugins and Herdr app mods where present |
+
+To skip a section on a machine, comment out its line in `bootstrap`. Steps that prompt
+skip their prompts without a terminal. Opt-in per machine:
+`setup:home` (the `~/Documents/code/home` hub) and `setup:services` (systemd units).
+
+CI runs the same `install.sh` on x86_64 and arm64 for every pull request.
 
 ## SSH & Commit Signing
 
@@ -134,8 +133,10 @@ brew install k9s helm age agg
 Day-to-day, mise tasks cover the common operations from anywhere:
 
 ```sh
-mise run stow     # deploy non-AI symlinks (config, ~/.local, zsh, ssh)
-mise run skills   # deploy AI config and install/update skills and plugins
+mise run stow       # deploy non-AI symlinks (config, ~/.local, zsh, ssh)
+mise install        # install the tools in mise/config.toml
+mise run setup:ai   # deploy agent harness config
+mise run skills     # link and update skills and plugins
 mise run update   # update everything via topgrade
 ```
 

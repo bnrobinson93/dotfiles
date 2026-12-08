@@ -1,45 +1,41 @@
 #!/bin/bash
-echo Installing programs...
-if type apt >/dev/null; then
-  sudo apt install -y git zsh fish ripgrep tmux stow curl wget jq
-elif type pacman >/dev/null; then
-  sudo pacman -S --noconfirm --needed git zsh fish ripgrep tmux stow curl wget jq
+# Fresh-machine setup: system packages and mise, then `mise run bootstrap` does the rest.
+# CI runs this same script with stdin closed, which skips every prompt.
+set -euo pipefail
+
+repo="$HOME/.dotfiles"
+if [[ ! -d "$repo" ]]; then
+  echo "Clone this repo to $repo first; the mise tasks run from there." >&2
+  exit 1
+fi
+
+echo Installing system packages...
+packages=(git zsh fish ripgrep tmux stow curl wget jq)
+if type apt >/dev/null 2>&1; then
+  sudo apt-get update -q
+  sudo apt-get install -y -q "${packages[@]}"
+elif type pacman >/dev/null 2>&1; then
+  sudo pacman -S --noconfirm --needed "${packages[@]}" mise
 else
-  echo "Couldn't detect package manager"
-  echo "Please install \`git zsh fish ripgrep tmux stow curl wget jq\` manually and re-run this script."
+  echo "Couldn't detect package manager; install ${packages[*]} manually and re-run." >&2
+  exit 1
 fi
 
-echo Ensuring we have the latest...
-if type jj >/dev/null 2>&1; then
-  jj git fetch
-else
-  git pull
+if [[ "$(uname -a)" == *WSL* ]]; then
+  echo "Detected WSL, installing build dependencies..."
+  sudo apt-get install -y -q build-essential libssl-dev libffi-dev python3-dev
 fi
 
-# Starship prompt
-curl -sS https://starship.rs/install.sh | sh -s -- --yes
-
-echo Installing homebrew...
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-
-# Put brew on PATH for this session
-if test -d /home/linuxbrew/.linuxbrew; then
-  eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-elif test -d /opt/homebrew; then
-  eval "$(/opt/homebrew/bin/brew shellenv)"
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
+if ! command -v mise >/dev/null 2>&1; then
+  echo Installing mise...
+  curl -fsSL https://mise.run | sh
 fi
-
-echo Installing brew libraries...
-brew install lazygit asciinema agg jj mise jq topgrade bat zoxide sesh dlvhdr/formulae/diffnav
-
-echo "Installing neovim via brew (you will likely want to change this)"
-brew install neovim
-
-pushd "$(dirname -- "$0")" || exit
+mise trust "$repo/mise/config.toml"
 
 echo Clearing install files to avoid stow conflicts...
 for path in fish ghostty git kitty nvim mise tmux starship.toml; do
-  rm -rf "$HOME/.config/$path"
+  rm -rf "${HOME:?}/.config/$path"
 done
 
 # Debian-family homes get /etc/skel's ~/.profile, and a real file there makes
@@ -51,86 +47,7 @@ if [[ -f "$HOME/.profile" && ! -L "$HOME/.profile" ]]; then
   mv "$HOME/.profile" "$backup"
 fi
 
-echo Populating config and local scripts...
-# mise reads mise/config.toml from this directory, so the tasks are available before
-# anything is stowed. PATH is extended by hand because the scripts these
-# tasks call ship in dot-local and a fresh login shell has not picked up ~/.local/bin yet.
-export PATH="$HOME/.local/bin:$PATH"
-if command -v omarchy >/dev/null 2>&1; then
-  mise run omarchy-plugins
-fi
-mise run stow
-
-echo "Installing fisher (fish plugin manager) and plugins..."
-fish -c "curl -sL https://raw.githubusercontent.com/jorgebucaran/fisher/main/functions/fisher.fish | source && fisher install jorgebucaran/fisher"
-fish -c "fisher install PatrickF1/fzf.fish edc/bass catppuccin/fish"
-
-echo "Installing tools configured in mise (e.g., Node.js, fzf)..."
-if command -v mise >/dev/null 2>&1; then
-  mise install
-  # Shims aren't on a fresh login shell's PATH yet, but later steps here call
-  # mise-managed tools (herdr) by name.
-  export PATH="$HOME/.local/share/mise/shims:$PATH"
-
-  # core.excludesfile replaces git's XDG default rather than adding to it, so a
-  # tracked ~/.config/git/ignore is dead and these must go in the file it names.
-  git_excludes_file="$(git config --global --get core.excludesfile 2>/dev/null || true)"
-  if [[ -n "$git_excludes_file" ]]; then
-    git_excludes_file="${git_excludes_file/#\~/$HOME}"
-    mkdir -p "$(dirname "$git_excludes_file")"
-    for pattern in "mise.toml" "**/.claude/settings.local.json"; do
-      if [[ ! -f "$git_excludes_file" ]] || ! grep -Fxq "$pattern" "$git_excludes_file"; then
-        echo "$pattern" >>"$git_excludes_file"
-      fi
-    done
-  else
-    echo "Git global excludes file is not configured; skipping global ignore entries."
-  fi
-else
-  echo "mise not found on PATH; skipping 'mise install'."
-fi
-
-chsh -s "$(which fish)"
-
-echo Getting the nice to haves...
-brew install dust eza fd uutils-coreutils danielgatis/imgcat/imgcat
-
-echo "Deploying AI config and updating skills/plugins..."
-"$PWD/update-skills.sh" || true
-
-# WARN: mise owns herdr; the herdr.dev installer writes a second copy to ~/.local/bin/herdr.
-echo Setting up Herdr integrations...
-if command -v herdr >/dev/null 2>&1; then
-  herdr integration install claude
-  herdr integration install codex
-  herdr plugin install EzraCerpac/jj-waltz/plugins/herdr --yes # create/delete jj workspaces
-  herdr plugin install mroth/herdr-jj-status --yes             # Show JJ branch
-  herdr plugin install rjyo/herdr-window-title-sync --yes      # update term title to match location
-  herdr plugin install third774/herdr-last-workspace --yes     # Go to previous workspace
-  herdr plugin install aarsh21/herdr-tab-title --yes           # auto label tab by program
-  herdr plugin install yuucu/herdr-hunk --yes                  # Open hunk for review
-  herdr plugin install jeffarese/herdr-bar --yes               # command bar (prefix+k)
-fi
-
-if uname -a | grep -q "WSL"; then
-  echo "Detected WSL, installing additional dependencies..."
-  sudo apt install build-essential libssl-dev libffi-dev python3-dev
-  sudo apt install python3-pip
-  pip3 install --user neovim
-fi
-
-popd || true
-
-# Authenticate with GitHub (required for SSH key upload and future gh usage)
-if [[ "$XDG_CURRENT_DESKTOP" != "" ]] || uname -s | grep -q Darwin; then
-  echo "Logging into GitHub..."
-  gh auth login
-fi
-
-# Default SSH setup (no 1Password). Requires GitHub CLI (gh) if you want upload.
-if [[ -x "$HOME/.local/bin/ssh-setup-github.sh" ]]; then
-  echo "Setting up SSH keys for GitHub (you can skip/ctrl-c if undesired)..."
-  "$HOME/.local/bin/ssh-setup-github.sh" -t "$(hostname)-$(date +%Y%m%d)" -e "${GIT_COMMITTER_EMAIL:-${EMAIL:-}}" || true
-else
-  echo "Hint: Use ~/.local/bin/ssh-setup-github.sh to create/upload keys to GitHub."
-fi
+# The stowed git config rewrites https GitHub URLs to ssh, and a machine whose SSH key
+# was skipped (or CI, which has none) would fail every clone in bootstrap.
+cd "$repo"
+GIT_CONFIG_GLOBAL=/dev/null mise run bootstrap

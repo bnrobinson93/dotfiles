@@ -69,6 +69,10 @@ step() {
   printf '\n==> %s\n' "$*"
 }
 
+notice() {
+  printf 'note: %s\n' "$*" >&2
+}
+
 warn() {
   failures=$((failures + 1))
   printf 'warn: %s\n' "$*" >&2
@@ -153,7 +157,7 @@ sync_local_addenda() {
   done
 }
 
-deploy_local_ai() {
+deploy_harnesses() {
   local roots=("$claude_home" "$codex_home" "$opencode_home" "$pi_agent_home")
   local root link
 
@@ -166,30 +170,42 @@ deploy_local_ai() {
   # advisor.work.md) sits beside the links instead of writing into this repo.
   try stow -R --no-folding -d "$script_dir/ai" -t "$pi_agent_home" dot-pi || true
 
-  # Prune legacy stowed ai/ links and empty skill dirs before linking directory symlinks.
   for root in "${roots[@]}"; do
     for link in "$root/AGENTS.md" "$root/CLAUDE.md"; do
       prune_managed_ai_link "$link"
     done
+  done
+  prune_managed_ai_link "$xdg_config_home/caveman/config.json"
+  rmdir "$xdg_config_home/caveman" 2>/dev/null || true
+}
+
+# Neither source is required: the Vault arrives with Syncthing's first sync, and the home
+# repo (`mise run setup:home`) only serves overlays and multi-repo work.
+link_local_skills() {
+  local roots=("$claude_home" "$codex_home" "$opencode_home" "$pi_agent_home")
+  local root link
+
+  # Prune before relinking, so a skill removed from its source loses its link.
+  for root in "${roots[@]}"; do
     [[ -d "$root/skills" ]] || continue
     while IFS= read -r -d '' link; do
       prune_managed_ai_link "$link"
     done < <(find "$root/skills" -type l -print0 2>/dev/null)
     find "$root/skills" -mindepth 1 -type d -empty -delete 2>/dev/null || true
   done
-  prune_managed_ai_link "$xdg_config_home/caveman/config.json"
-  rmdir "$xdg_config_home/caveman" 2>/dev/null || true
 
   if [[ -d "$vault_skills_dir" ]]; then
     step "link personal skills from $vault_skills_dir"
     link_skill_source "$vault_skills_dir" "${roots[@]}"
   else
-    warn "skill source missing; skipping: $vault_skills_dir"
+    notice "no Vault skills at $vault_skills_dir; personal skills skipped until Syncthing syncs it"
   fi
 
   if [[ -d "$home_skills_dir" ]]; then
     step "link local home skills from $home_skills_dir"
     link_skill_source "$home_skills_dir" "${roots[@]}"
+  else
+    notice "no home repo at $home_repo_dir; run \`mise run setup:home\` for overlays and multi-repo work"
   fi
   sync_local_addenda
 }
@@ -593,19 +609,35 @@ reconcile_plugins() {
   done < <(jq -r 'keys[]' "$known_marketplaces" 2>/dev/null)
 }
 
+# No argument runs both halves, which is what topgrade calls.
 main() {
-  if [[ "${1:-}" == "--verify-claude-settings" ]]; then
-    verify_claude_settings
-    return
-  fi
+  local scaffold=1 skills=1
+  case "${1:-}" in
+    --verify-claude-settings)
+      verify_claude_settings
+      return
+      ;;
+    --scaffold) skills=0 ;;
+    --skills) scaffold=0 ;;
+    "") ;;
+    *)
+      echo "usage: $0 [--scaffold | --skills | --verify-claude-settings]" >&2
+      return 2
+      ;;
+  esac
 
   verify_prerequisites || return 1
-  deploy_local_ai
-  merge_claude_settings || true
-  verify_claude_settings || true
-  reconcile_skills
-  install_pi_packages || true
-  reconcile_plugins || true
+  if ((scaffold)); then
+    deploy_harnesses
+    merge_claude_settings || true
+    verify_claude_settings || true
+  fi
+  if ((skills)); then
+    link_local_skills
+    reconcile_skills
+    install_pi_packages || true
+    reconcile_plugins || true
+  fi
 
   if [[ "$failures" -gt 0 ]]; then
     printf '\nDone with %s warning(s). Restart agents after resolving them.\n' "$failures" >&2

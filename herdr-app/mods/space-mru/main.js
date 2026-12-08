@@ -2,7 +2,7 @@
 // like the CLI's last-workspace plugin. Bound to ctrl-b l in keys.json.
 //
 // The app keeps no visit order, so a copy with props { role: "track" } keeps it in
-// shared state: an invisible floating block in the layout (resources/herdr-app/layout.py),
+// shared state: an invisible floating block in the layout (setup/herdr-app/layout.py),
 // which renders on every space change. Without that block the order stops updating.
 
 import { View, div } from "gpui-kit";
