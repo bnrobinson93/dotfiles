@@ -1,0 +1,26 @@
+diff -ruN old/jj-graph/graph.js new/jj-graph/graph.js
+--- a/jj-graph/graph.js
++++ b/jj-graph/graph.js
+@@ -59,10 +59,18 @@
+ export async function graphEdges(exec, cwd, changes, revset) {
+   const shown = new Set(changes.map((c) => c.commit));
+   const hidden = [...new Set(changes.flatMap((c) => c.parents.filter((p) => !shown.has(p))))];
+-  const below = new Map(revset && hidden.length <= MAX_HIDDEN ? await Promise.all(hidden.map(async (parent) => {
+-    const r = await exec("jj", [...READ, "log", "--no-graph", `--revisions=heads(::${parent} & (${revset}))`, "-T", 'commit_id ++ "\\n"'], cwd);
+-    return [parent, r.code === 0 ? r.stdout.split("\n").filter((id) => shown.has(id)) : []];
+-  })) : []);
++  const below = new Map();
++  if (revset && hidden.length <= MAX_HIDDEN) {
++    // Cap concurrent jj spawns so macOS Dock's 256-FD limit isn't exceeded.
++    let next = 0;
++    await Promise.all(Array.from({ length: Math.min(6, hidden.length) }, async () => {
++      while (next < hidden.length) {
++        const parent = hidden[next++];
++        const r = await exec("jj", [...READ, "log", "--no-graph", `--revisions=heads(::${parent} & (${revset}))`, "-T", 'commit_id ++ "\\n"'], cwd);
++        below.set(parent, r.code === 0 ? r.stdout.split("\n").filter((id) => shown.has(id)) : []);
++      }
++    }));
++  }
+   return changes.map((c) => {
+     const edges = [];
+     for (const parent of c.parents) {
