@@ -710,7 +710,7 @@ return {
         create_new = false,
       },
       checkbox = {
-        order = { " ", "x", "-", "/", "~", "!", "*", ">", "<", "+" },
+        order = { " ", "x", "-", "/", "!", "*", ">", "<", "+" },
         create_new = false,
       },
       daily_notes = {

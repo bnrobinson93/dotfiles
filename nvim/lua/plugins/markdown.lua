@@ -14,7 +14,6 @@ return {
         custom = {
           canceled = { raw = "[-]", rendered = " ", scope_highlight = "CmpItemAbbrDeprecated" },
           in_progress = { raw = "[/]", rendered = " ", highlight = "DiagnosticSignHint" },
-          partial = { raw = "[~]", rendered = " ", highlight = "DiagnosticSignHint" },
           important = { raw = "[!]", rendered = "󰓏 ", highlight = "DiagnosticSignWarn" },
           star = { raw = "[*]", rendered = "󰓏 ", highlight = "DiagnosticSignWarn" },
           migrated = { raw = "[>]", rendered = " ", highlight = "DiagnosticSignWarn" },
@@ -24,7 +23,7 @@ return {
           location = { raw = "[l]", rendered = " ", highlight = "Include" },
           info = { raw = "[i]", rendered = " ", highlight = "FloatBorder" },
           idea = { raw = "[I]", rendered = "󰌵 ", highlight = "Structure" },
-          amount = { raw = "[s]", rendered = " ", highlight = "Added" },
+          amount = { raw = "[S]", rendered = " ", highlight = "Added" },
           pro = { raw = "[p]", rendered = "󰔓 ", highlight = "Added" },
           con = { raw = "[c]", rendered = "󰔑 ", highlight = "DiagnosticSignError" },
           bookmark = { raw = "[b]", rendered = " ", highlight = "DiagnosticSignError" },
