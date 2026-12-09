@@ -1,0 +1,31 @@
+diff -ruN old/sheet-tabs-jj/main.js new/sheet-tabs-jj/main.js
+--- a/sheet-tabs-jj/main.js
++++ b/sheet-tabs-jj/main.js
+@@ -240,7 +240,7 @@
+       this.selectedIndex = active;
+       if (active >= 0) this.scroll.scroll_to_item(active);
+     }
+-    const enabled = shared("workspace.panels") ?? ["files", "changes"];
++    const enabled = [...new Set([...(shared("workspace.panels") ?? ["files", "changes"]), "graph"])];
+     const windows = w?.platform === "windows";
+     const rowWidth = (this.rowWidth ?? Infinity) / settings().zoom;
+     const captions = w?.buttons ? 3 * (windows ? 28 : 22) + 2 * 8 + 16 : 0;
+@@ -251,8 +251,8 @@
+     const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
+     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
+     // Keep room for the active tab before giving any of it to the panels.
+-    const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("changes") ? 86 : 0);
+-    const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes").length * 32;
++    const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("changes") ? 86 : 0) + (enabled.includes("graph") ? 74 : 0);
++    const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes" || panel === "graph").length * 32;
+     const panelLabels = tabRoom >= 110 + panelWidths;
+     const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
+     const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);
+@@ -371,6 +371,7 @@
+       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
+         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
+         .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
++        .when(panelIcons && enabled.includes("graph"), el => el.child(panelButton("graph", "Graph", "mods/workspace-chrome/branch.svg")))
+         .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()
+           .child(button("minimize", windowIcon("min"), "Minimize", () => run("window.minimize"), !windows, captionSize))
+           .child(button("maximize", windowIcon(w.maximized ? "restore" : "max"), w.maximized ? "Restore" : "Maximize", () => run("window.maximize"), !windows, captionSize))
