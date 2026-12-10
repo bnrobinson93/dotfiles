@@ -81,8 +81,10 @@ if type atuin >/dev/null 2>&1; then
     export ATUIN_SESSION="${$(</proc/sys/kernel/random/uuid)//-/}"
     export ATUIN_SHLVL=$SHLVL
   fi
-  __cache_gen "$HOME/.cache/zsh/atuin_init.zsh" atuin atuin init zsh
-  source "$HOME/.cache/zsh/atuin_init.zsh"
+  # The init also forks `atuin __internal prepare-search-index` on every start, a no-op
+  # unless search_mode is daemon-fuzzy. Restore it if that mode comes back.
+  __cache_gen "$HOME/.cache/zsh/atuin.zsh" atuin sh -c 'atuin init zsh | grep -v prepare-search-index'
+  source "$HOME/.cache/zsh/atuin.zsh"
 fi
 
 if type starship >/dev/null 2>&1; then

@@ -69,15 +69,16 @@ personal skills.
 
 ## Shell startup
 
-Baseline on the aarch64 Pi: fish ~28ms, zsh ~34ms, idle (2026-10-31). A reading near 35 is a
+Baseline on the aarch64 Pi: fish ~23ms, zsh ~21ms, idle (2026-12-10). A reading near 28 is a
 regression. Keep it that way:
 
 - Never `tool init | source` on the startup path. Cache generated init with `__cache_gen`
   (same name in `fish/functions/` and `dot-zshrc`), and cache the init a tool *runs*, not a
   stub that re-invokes it (starship needs `--print-full-init`).
-- Nothing on the startup path may exec a tool: the cheapest still costs 2-9ms against a 28ms
-  budget (a mise shim itself is free since mise 2026.10.8). `__cache_gen` stamps against mise's
-  shims directory, not the shim, because a shim stops moving when the tool is upgraded.
+- Nothing on the startup path may exec a tool, including a background exec a cached init
+  forks (atuin's cost 13ms). The cheapest still costs 2-9ms against a 23ms budget (a mise
+  shim itself is free since mise 2026.10.8). `__cache_gen` stamps against mise's shims
+  directory, not the shim, because a shim stops moving when the tool is upgraded.
 - Benchmark a candidate under a scratch `XDG_CONFIG_HOME`; copying over `~/.config/fish`
   writes through the stow symlinks into this repo. Profile fish with
   `fish --profile-startup <file>`, zsh with `zmodload zsh/zprof` under a scratch `ZDOTDIR`.
