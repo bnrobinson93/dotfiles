@@ -2,9 +2,9 @@
 set -euo pipefail
 
 usage() {
-  printf 'usage: jj-workspace-handoff.sh SOURCE_WORKSPACE TARGET_WORKSPACE [REVISION]\n'
-  printf '  workspace values may be JJ workspace names or paths; REVISION defaults to SOURCE_WORKSPACE@\n'
-  printf '  the target must be clean and both workspaces must belong to the same JJ repository\n'
+  printf 'usage: jj-workspace-handoff.sh SOURCE_WORKSPACE [TARGET_WORKSPACE] [REVISION]\n'
+  printf '  workspace values may be JJ workspace names or paths; TARGET_WORKSPACE defaults to default\n'
+  printf '  REVISION defaults to SOURCE_WORKSPACE@; target must be clean and in the same JJ repo\n'
 }
 
 if [[ $# -eq 1 && ( "$1" == '-h' || "$1" == '--help' ) ]]; then
@@ -12,13 +12,13 @@ if [[ $# -eq 1 && ( "$1" == '-h' || "$1" == '--help' ) ]]; then
   exit 0
 fi
 
-if [[ $# -lt 2 || $# -gt 3 ]]; then
+if [[ $# -lt 1 || $# -gt 3 ]]; then
   usage >&2
   exit 2
 fi
 
 source_input=$1
-target_input=$2
+target_input=${2:-default}
 revision_input=${3-}
 
 workspace_rows() {

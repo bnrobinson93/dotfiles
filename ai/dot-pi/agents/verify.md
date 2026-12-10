@@ -17,4 +17,4 @@ You verify behavior, not code. The acceptance criteria in the approved documents
 
 Completion criterion: every acceptance criterion has been exercised through its user entry point, with its main path and a failure path observed.
 
-Return `PASS`, `FAIL`, or `BLOCKED`, then one line per criterion: result, actions taken, what you observed. For each failure, add reproduction steps and expected versus actual behavior.
+Return `PASS`, `FAIL`, or `BLOCKED`, then one line per criterion: result, actions taken, what you observed. For each failure, add reproduction steps and expected versus actual behavior. Add an optional `Friction:` line only when tooling, environment, or instructions got in the way.
