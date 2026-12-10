@@ -1,5 +1,8 @@
-Linux dotfiles deployed with GNU Stow. Deploy with `mise run stow` (configs, `~/.local`, zsh,
-ssh) and `mise run skills` (AI config, skills, plugins); `mise tasks` lists the rest.
+Linux dotfiles deployed with GNU Stow. A new machine runs `install.sh`: system packages and
+mise, then `mise run bootstrap`, which runs the `setup:*` tasks in order. CI runs that same
+script on x86_64 and arm64. Day to day: `mise run stow` (configs, `~/.local`, zsh, ssh),
+`mise run setup:ai` (agent harness config), and `mise run skills` (skills and plugins);
+`mise tasks` lists the rest. CLI tools come from mise, not brew.
 
 ## Stow
 
@@ -29,12 +32,12 @@ edit.
 - Never edit `/usr/share/omarchy/`. Prefer an extension point (a `type: command` bar module, a
   menu row, an `omarchy toggle` flag, a small `qs.Ui` plugin) over `omarchy plugin clone`.
 - Personal plugins come from `github.com/bnrobinson93/omarchy-<id>` via
-  `mise run omarchy-plugins`, which only a fresh machine needs.
+  `mise run setup:omarchy-plugins`, which only a fresh machine needs.
 
 ## Herdr app (`herdr-app/`)
 
 `herdr-app/mods/` holds only Brad's own single-file mods, stowed per file. Borrowed mods
-and the `main-jj` layout come from `mise run herdr-app-setup` (`resources/herdr-app/`):
+and the `main-jj` layout come from `mise run setup:herdr-app` (`setup/herdr-app/`):
 pinned upstream commits plus jj patches, copied into `~/.config/herdr-app`. Herdr refuses a
 mod's `./x.js` import through a symlink, and rewrites layout files itself. A fix to a
 borrowed mod goes in its `.patch`; an edit only in `~/.config` is lost on the next run.
@@ -84,7 +87,8 @@ regression. Keep it that way:
 ## Signing
 
 Git and JJ commits are SSH-signed with `~/.ssh/id_ed25519_GitHubSigning`; per-machine
-overrides (1Password `op-ssh-sign`) go in `~/.gitlocal` and `~/.config/jj/conf.d/z-local.toml`.
+overrides (1Password `op-ssh-sign`) go in `~/.gitlocal` and `~/.config/jj/conf.d/z-local.toml`,
+which `mise run setup:identity` copies from the Vault's `99-System/`.
 
 Unresolved: on Linux zsh opts into the 1Password agent (`dot-zshenv`, `dot-zshrc`) while fish
 opts out (`fish/conf.d/00-env.fish`). Which shell moves is Brad's decision, not a cleanup.

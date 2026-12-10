@@ -1,8 +1,8 @@
 name: Smoke test
 description: >
   Behavioral checks that stowed configs actually work. Assumes configs are
-  already stowed and fish/zsh/tmux/stow/starship/jj/nvim are on PATH.
-  Shared by ci.yml (slim per-PR) and bootstrap.yml (full install.sh).
+  already stowed and the mise shims are on PATH.
+  Run by ci.yml after install.sh.
 
 runs:
   using: composite

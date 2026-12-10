@@ -36,20 +36,63 @@ opencode = "latest"
 herdr = "latest"
 atuin = "latest"
 "npm:pnpm" = "latest"
+neovim = "latest"
+jj = "latest"
+starship = "latest"
+lazygit = "latest"
+topgrade = "latest"
+bat = "latest"
+zoxide = "latest"
+eza = "latest"
+fd = "latest"
+dust = "latest"
+carapace = "latest"
+"github:joshmedeski/sesh" = "latest"
+"github:dlvhdr/diffnav" = "latest"
+"github:asciinema/asciinema" = "latest"
+"github:asciinema/agg" = "latest"
+"github:danielgatis/imgcat" = "latest"
+# One multicall binary: the shells alias a few utilities to `coreutils <name>`.
+coreutils = "latest"
 
-# Dotfiles tasks — runnable from anywhere: `mise run stow`, `mise run skills`, ...
-# install.sh should shrink into these over time.
+# Dotfiles tasks, runnable from anywhere. install.sh installs system packages and mise,
+# then runs `bootstrap`. Every step is a `setup:*` task; the ones bootstrap skips are
+# opt-in per machine.
+
+# One line per section: comment one out to skip it on a machine. Stops at the first
+# failed step, so CI sees it. Steps that need a person skip their prompts without a terminal.
+[tasks.bootstrap]
+description = "Set up this machine: every default setup:* step, in order"
+run = [
+  { task = "setup:tools" },
+  { task = "setup:config" },
+  { task = "setup:shell" },
+  # Before any GitHub clone: the stowed git config rewrites https to ssh.
+  { task = "setup:identity" },
+  { task = "setup:agents" },
+  { task = "setup:apps" },
+]
+
+# Runs from the repo so mise reads mise/config.toml before stow links it.
+[tasks."setup:tools"]
+description = "Install every tool in mise/config.toml"
+dir = "~/.dotfiles"
+run = "mise install"
 
 # Every directory below must exist before stow runs, or stow folds the package
 # into one symlink and the app's generated state lands in the repo (Omarchy's
-# themed/ and current, Herdr's installed plugins, Herdr app state). Omarchy
-# upgrades also drop their own files into hypr/ and uwsm/env.d.
-[tasks.stow]
-description = "Deploy non-AI dotfiles symlinks (config, local bin, home, ssh)"
+# themed/, current and plugins, Herdr's installed plugins, Herdr app state).
+# Omarchy upgrades also drop their own files into hypr/ and uwsm/env.d.
+#
+# core.excludesfile replaces git's XDG default rather than adding to it, so a tracked
+# ~/.config/git/ignore is dead and the global ignores go in the file it names.
+[tasks."setup:config"]
+alias = "stow"
+description = "Deploy non-AI dotfiles symlinks (config, local bin, home, ssh) and git ignores"
 dir = "~/.dotfiles"
 run = [
   "if [ -L ~/.config/herdr ] || [ -L ~/.config/herdr-app ]; then echo 'a Herdr config target is still a symlink; move its generated state out first' >&2; exit 1; fi",
-  "mkdir -p ~/.local ~/.ssh ~/.config/hypr ~/.config/omarchy ~/.config/uwsm/env.d ~/.config/herdr/plugins/config ~/.config/herdr-app/mods",
+  "mkdir -p ~/.local ~/.ssh ~/.config/hypr ~/.config/omarchy/plugins ~/.config/uwsm/env.d ~/.config/herdr/plugins/config ~/.config/herdr-app/mods",
   "for mod in herdr-app/mods/*/; do if [ -d \"$mod\" ]; then mkdir -p \"$HOME/.config/herdr-app/mods/$(basename \"$mod\")\"; fi; done",
   "for config in herdr/plugins/config/*/; do if [ -d \"$config\" ]; then mkdir -p \"$HOME/.config/herdr/plugins/config/$(basename \"$config\")\"; fi; done",
   "stow -v2 .",
@@ -57,32 +100,90 @@ run = [
   "stow -v2 --no-folding -t ~/.local -R dot-local --dotfiles",
   "stow -v2 -t ~ -R zsh --dotfiles",
   "stow -v2 -t ~/.ssh -R dot-ssh --dotfiles",
+  '''
+  file="$(git config -f git/config --get core.excludesfile)"
+  case "$file" in "~/"*) file="$HOME/${file#"~/"}" ;; esac
+  mkdir -p "$(dirname "$file")"
+  touch "$file"
+  for pattern in "mise.toml" "**/.claude/settings.local.json"; do
+    grep -Fxq "$pattern" "$file" || echo "$pattern" >>"$file"
+  done
+  ''',
   "$HOME/.local/bin/herdr-omarchy-theme || true",
 ]
 
-[tasks.install-services]
-description = "Deploy and enable opt-in systemd user services (herdr, ...) — run deliberately per machine"
-dir = "~/.dotfiles"
+# Fisher runs from the download and is not installed itself: `fisher install` would
+# append to the tracked fish/fish_plugins, which `fisher update` only reads.
+[tasks."setup:shell"]
+description = "Install the fish plugins and make fish the login shell"
 run = [
-  "stow -v2 systemd",
-  "systemctl --user daemon-reload",
-  "systemctl --user enable --now herdr",
-  "systemctl --user enable --now omarchy-stayawake-lid-inhibit.path",
+  "fish -c 'curl -sL https://raw.githubusercontent.com/jorgebucaran/fisher/main/functions/fisher.fish | source && fisher update'",
+  """
+  fish_path="$(command -v fish)"
+  if [ "$(getent passwd "$USER" | cut -d: -f7)" = "$fish_path" ]; then exit 0; fi
+  if [ -t 0 ]; then chsh -s "$fish_path"; else echo "note: no terminal; run chsh -s $fish_path"; fi
+  """,
 ]
 
-[tasks.herdr-app-setup]
+# The overrides (~/.gitlocal, jj's z-local.toml) live in the Vault beside the script that
+# deploys them, so a machine gets them once Syncthing has synced.
+[tasks."setup:identity"]
+description = "Deploy the Vault's git/jj overrides, log in to GitHub, and create SSH keys"
+run = """
+overrides="$HOME/Documents/Vault/99-System/scripts/deploy-local-overrides.sh"
+if [ -f "$overrides" ]; then
+  bash "$overrides"
+else
+  echo "note: no Vault yet; run mise run setup:identity again after Syncthing syncs it"
+fi
+if [ ! -t 0 ]; then echo "note: no terminal; skipped gh auth and SSH keys"; exit 0; fi
+gh auth status >/dev/null 2>&1 || gh auth login
+"$HOME/.local/bin/ssh-setup-github.sh" -t "$(hostname)-$(date +%Y%m%d)" -e "${GIT_COMMITTER_EMAIL:-${EMAIL:-}}" || true
+"""
+
+[tasks."setup:agents"]
+description = "Agent harness config, then skills and plugins"
+run = [{ task = "setup:ai" }, { task = "setup:skills" }]
+
+[tasks."setup:ai"]
+description = "Deploy the agent harness config (Claude, Codex, OpenCode, Pi)"
+dir = "~/.dotfiles"
+run = "./update-skills.sh --scaffold"
+
+[tasks."setup:skills"]
+alias = "skills"
+description = "Link Vault and home skills, and install/update upstream skills and plugins"
+dir = "~/.dotfiles"
+run = "./update-skills.sh --skills"
+
+[tasks."setup:apps"]
+description = "Install Herdr plugins, plus the Omarchy plugins and Herdr app mods where present"
+run = [
+  { task = "setup:herdr-plugins" },
+  "if command -v omarchy >/dev/null 2>&1; then mise run setup:omarchy-plugins; fi",
+  "if [ -f ~/.config/herdr-app/layouts/main.json ]; then mise run setup:herdr-app; else echo 'note: start the Herdr app once, then run mise run setup:herdr-app'; fi",
+]
+
+# mise owns herdr; the herdr.dev installer would write a second copy to ~/.local/bin/herdr.
+# The agent integrations (`herdr integration install claude|codex`) are left to run by
+# hand: they write into the agents' config, not Herdr's.
+[tasks."setup:herdr-plugins"]
+description = "Install the Herdr plugins"
+run = [
+  "herdr plugin install EzraCerpac/jj-waltz/plugins/herdr --yes",   # create/delete jj workspaces
+  "herdr plugin install mroth/herdr-jj-status --yes",               # show JJ branch
+  "herdr plugin install rjyo/herdr-window-title-sync --yes",        # term title follows location
+  "herdr plugin install third774/herdr-last-workspace --yes",       # go to previous workspace
+  "herdr plugin install aarsh21/herdr-tab-title --yes",             # label tab by program
+  "herdr plugin install yuucu/herdr-hunk --yes",                    # open hunk for review
+  "herdr plugin install jeffarese/herdr-bar --yes",                 # command bar (prefix+k)
+]
+
+[tasks."setup:herdr-app"]
+alias = "herdr-app-setup"
 description = "Install the Herdr app's borrowed mods with their jj patches, and the main-jj layout"
 dir = "~/.dotfiles"
-run = "bash resources/herdr-app/setup.sh"
-
-[tasks.skills]
-description = "Deploy AI config and install/update skills and plugins"
-dir = "~/.dotfiles"
-run = "./update-skills.sh"
-
-[tasks.update]
-description = "Update everything (system, brew, mise, plugins) via topgrade"
-run = "topgrade"
+run = "bash setup/herdr-app/setup.sh"
 
 # ~/.config/omarchy/shell.json is the shell's own state, not ours. The shell writes it on
 # ordinary interaction — reordering the bar, changing a widget setting, `omarchy plugin
@@ -92,12 +193,32 @@ run = "topgrade"
 #
 # Only the personal plugins need installing, since they live in their own repos rather
 # than Omarchy's registry. Installs only: `--enable` would write to shell.json.
-[tasks.omarchy-plugins]
+[tasks."setup:omarchy-plugins"]
+alias = "omarchy-plugins"
 description = "Install the personal shell plugins from their own repos"
-dir = "~/.dotfiles"
 run = """
 for id in idle-ladder menu-button orientation ticktick ticktick-quick-add; do
   if [ -d "$HOME/.config/omarchy/plugins/$id" ]; then continue; fi
   omarchy plugin add "https://github.com/bnrobinson93/omarchy-$id.git" --yes
 done
 """
+
+[tasks."setup:home"]
+description = "Create ~/Documents/code/home for overlays and multi-repo work (opt-in)"
+dir = "~/.dotfiles"
+run = "./setup/home.sh"
+
+[tasks."setup:services"]
+alias = "install-services"
+description = "Deploy and enable systemd user services (herdr, ...) (opt-in)"
+dir = "~/.dotfiles"
+run = [
+  "stow -v2 systemd",
+  "systemctl --user daemon-reload",
+  "systemctl --user enable --now herdr",
+  "systemctl --user enable --now omarchy-stayawake-lid-inhibit.path",
+]
+
+[tasks.update]
+description = "Update everything (system, brew, mise, plugins) via topgrade"
+run = "topgrade"

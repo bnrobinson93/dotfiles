@@ -23,4 +23,5 @@
 --ignore=colortest.sh
 --ignore=install.sh
 --ignore=update-skills.sh
+--ignore=^setup$
 --ignore=nerd_fonts.txt
