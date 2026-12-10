@@ -14,14 +14,27 @@ end
 
 set -l cache_dir $HOME/.cache/fish
 
+# WARN: `brew shellenv` ends in `fish_add_path --move`, which prepends brew's bin and
+# sbin ahead of $fish_user_paths; run it before `mise activate` and restore the list
+# so mise's active install dirs stay ahead of both brew and shims.
+set -l brew_prefix (path filter -t dir /opt/homebrew /home/linuxbrew/.linuxbrew)[1]
+if test -n "$brew_prefix"
+    __cache_gen $cache_dir/brew.fish $brew_prefix/bin/brew $brew_prefix/bin/brew shellenv
+    and source $cache_dir/brew.fish
+    and fish_add_path --global --move --path $fish_user_paths
+end
+
+# Activate mise in interactive shells so prompt/command tools (`jj`, `atuin`, etc.)
+# run directly from install dirs instead of paying shim resolution on every prompt,
+# and `[env]` in mise/config.toml exports into the shell.
+if type -q mise
+    mise activate fish | source
+end
+
 # `starship init fish` emits a stub that re-runs starship through psub on every
 # start. Without --print-full-init the cache holds that stub and buys nothing.
 __cache_gen $cache_dir/starship-full-init.fish starship starship init fish --print-full-init
 and source $cache_dir/starship-full-init.fish
-
-# Shims instead of `activate`: activate runs `mise hook-env` at startup and on
-# every prompt (22ms a spawn). `01-paths.fish` keeps the shims first, so nothing
-# is lost without activating mise.
 
 __cache_gen $cache_dir/zoxide.fish zoxide zoxide init fish
 and source $cache_dir/zoxide.fish
@@ -50,15 +63,6 @@ set -g fish_complete_path $cache_dir/completions $fish_complete_path
 # bookmarks by invoking jj at tab time.
 __cache_gen $cache_dir/completions/jj.fish jj env COMPLETE=fish jj
 __cache_gen $cache_dir/completions/mise.fish mise mise completion fish
-
-# WARN: `brew shellenv` ends in `fish_add_path --move`, which prepends brew's bin and
-# sbin ahead of the shims `01-paths.fish` put first; re-applying that list restores it.
-set -l brew_prefix (path filter -t dir /opt/homebrew /home/linuxbrew/.linuxbrew)[1]
-if test -n "$brew_prefix"
-    __cache_gen $cache_dir/brew.fish $brew_prefix/bin/brew $brew_prefix/bin/brew shellenv
-    and source $cache_dir/brew.fish
-    and fish_add_path --global --move --path $fish_user_paths
-end
 
 if test "$TERM_PROGRAM" = WezTerm
     set -l wezterm_integration $HOME/.local/bin/wezterm-shell-integration.sh

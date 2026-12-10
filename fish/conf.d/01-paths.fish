@@ -30,8 +30,9 @@ end
 
 set --universal fish_user_paths $clean_bin_dirs
 
-# Drop stale inherited entries and mise's direct install directories. The shims are the
-# single entry point, so redundant install paths cannot shadow anything else.
+# Drop stale inherited entries and mise's direct install directories so interactive
+# shells start clean before `mise activate` prepends the active ones; non-interactive
+# shells fall back to the shims directory in $fish_user_paths.
 set -l clean_path
 for dir in $PATH
     if not test -d $dir

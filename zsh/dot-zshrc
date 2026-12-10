@@ -54,6 +54,12 @@ if [[ -o interactive ]]; then
 
   # $(<file), not $(cat file): the fork costs 1.1ms, the builtin 0.04ms.
   [[ -f ~/.config/gh/auth_token ]] && export GH_TOKEN="$(<~/.config/gh/auth_token)"
+
+  # Activate mise in interactive shells so prompt/command tools bypass shims
+  # and `[env]` in mise/config.toml exports into the shell.
+  if (( $+commands[mise] )); then
+    eval "$(mise activate zsh)"
+  fi
 fi
 
 # Regenerate a cached init only after the tool is upgraded, so no shell start pays
