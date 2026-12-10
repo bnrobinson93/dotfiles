@@ -214,8 +214,10 @@ description = "Deploy and enable systemd user services (herdr, ...) (opt-in)"
 dir = "~/.dotfiles"
 run = [
   "stow -v2 systemd",
+  "ln -sfn ~/.dotfiles/systemd/user/claude-rc@.service ~/.config/systemd/user/",
   "systemctl --user daemon-reload",
   "systemctl --user enable --now herdr",
+  "systemctl --user enable --now claude-rc@home-brad-Documents-Vault claude-rc@home-brad-.dotfiles claude-rc@home-brad-Documents-code",
   "systemctl --user enable --now omarchy-stayawake-lid-inhibit.path",
 ]
 
