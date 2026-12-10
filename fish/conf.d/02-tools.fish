@@ -38,8 +38,10 @@ end
 
 # Up-arrow stays fish's own history (bind_up_arrow = false in atuin/config.toml);
 # atuin owns ctrl-r (see fish_user_key_bindings.fish).
-__cache_gen $cache_dir/atuin.fish atuin atuin init fish
-and source $cache_dir/atuin.fish
+# The init also forks `atuin __internal prepare-search-index` on every start, a no-op
+# unless search_mode is daemon-fuzzy. Restore it if that mode comes back.
+__cache_gen $cache_dir/atuin-init.fish atuin sh -c 'atuin init fish | grep -v prepare-search-index'
+and source $cache_dir/atuin-init.fish
 
 # Generated onto fish_complete_path so fish autoloads them on first
 # tab-complete instead of parsing them at startup.
