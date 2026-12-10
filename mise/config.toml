@@ -53,7 +53,8 @@ carapace = "latest"
 "github:asciinema/agg" = "latest"
 "github:danielgatis/imgcat" = "latest"
 # One multicall binary: the shells alias a few utilities to `coreutils <name>`.
-coreutils = "latest"
+# 0.13.0 shipped without macOS tarballs.
+coreutils = "0.12.0"
 
 # Dotfiles tasks, runnable from anywhere. install.sh installs system packages and mise,
 # then runs `bootstrap`. Every step is a `setup:*` task; the ones bootstrap skips are
