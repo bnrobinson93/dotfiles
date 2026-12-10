@@ -1,0 +1,16 @@
+[Unit]
+Description=Claude Remote Control server in %f
+After=keyring-unlock.service
+
+[Service]
+WorkingDirectory=%f
+Environment=PATH=%h/.local/share/mise/shims:%h/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:/usr/bin:/bin
+# Remote Control refuses to start when an API key is in the environment.
+UnsetEnvironment=ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
+ExecStart=%h/.local/share/mise/shims/claude remote-control --permission-mode auto
+# The server exits after ~10 minutes offline; bring it back.
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
