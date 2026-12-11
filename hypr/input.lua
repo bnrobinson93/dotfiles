@@ -25,9 +25,19 @@ hl.config({
 	},
 })
 
--- Change workspaces by swiping with four fingers rather than Omarchy's three.
+-- Swap Omarchy's horizontal swipes to match macOS: four fingers change
+-- workspace, three carry the active window along. Hyprland rejects a second
+-- gesture on the same fingers and direction, so the defaults are unset first.
 -- See https://wiki.hypr.land/Configuring/Advanced-and-Cool/Gestures/
+for _, fingers in ipairs({ 3, 4 }) do
+	for _, direction in ipairs({ "left", "right" }) do
+		hl.gesture({ fingers = fingers, direction = direction, action = "unset" })
+	end
+end
 hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace" })
+-- Same direction as the four-finger swipe under natural scrolling.
+hl.gesture({ fingers = 3, direction = "left", action = function() hl.dispatch(hl.dsp.window.move({ workspace = "r+1" })) end })
+hl.gesture({ fingers = 3, direction = "right", action = function() hl.dispatch(hl.dsp.window.move({ workspace = "r-1" })) end })
 
 -- Change workspaces by swiping in from the left or right edge of the
 -- touchscreen. This is the one touchscreen gesture Hyprland owns itself, so it

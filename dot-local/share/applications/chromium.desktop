@@ -1,0 +1,9 @@
+[Desktop Entry]
+# Web apps in Helium. Zen is the default browser and has no --app mode, so
+# omarchy-launch-webapp falls back to the first chromium.desktop it finds,
+# checking ~/.local/share before /usr/share. Hidden so the launcher lists
+# Helium only once.
+Type=Application
+Name=Helium (web apps)
+Exec=helium-browser %U
+NoDisplay=true
