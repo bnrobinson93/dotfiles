@@ -68,9 +68,8 @@ key, uploads it to GitHub via `gh`, and updates `~/.ssh/allowed_signers`
 <details>
   <summary>Click here...</summary>
 
-```sh
-brew install node
-```
+CLI tools come from mise (`mise/config.toml`); install them with `mise install`, not
+another package manager.
 
 ### Pacstall
 
@@ -83,7 +82,6 @@ brew install node
 ### Snap
 
 ```sh
-sudo snap install nvim
 sudo snap install raindrop
 sudo snap install ticktick
 ```
@@ -112,19 +110,16 @@ flatpak install flathub us.zoom.Zoom
 # For GTK themes:
 flatpak install flathub org.gtk.Gtk3theme.WhiteSur-dark
 flatpak install flathub org.gtk.Gtk3theme.WhiteSur-dark-solid
+````
+
 ### Brew
 
+Only for tools mise does not provide yet:
+
 ```sh
-brew install dust fd eza dua-cli ripgrep
-brew install python
-brew install unzip
-brew install glow
-brew install jj lazygit
-brew install zizmor
-brew install pandoc
-brew install sqlite
-brew install k9s helm age agg
-````
+brew install actionlint yq glow fabric-ai ezracerpac/tap/jj-waltz
+brew install dua-cli ripgrep zizmor pandoc k9s helm age
+```
 
 </details>
 
