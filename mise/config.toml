@@ -83,7 +83,7 @@ run = "mise install"
 # Every directory below must exist before stow runs, or stow folds the package
 # into one symlink and the app's generated state lands in the repo (Omarchy's
 # themed/, current and plugins, Herdr's installed plugins, Herdr app state).
-# Omarchy upgrades also drop their own files into hypr/ and uwsm/env.d.
+# Omarchy upgrades also drop their own files into hypr/.
 #
 # core.excludesfile replaces git's XDG default rather than adding to it, so a tracked
 # ~/.config/git/ignore is dead and the global ignores go in the file it names.
@@ -93,7 +93,7 @@ description = "Deploy non-AI dotfiles symlinks (config, local bin, home, ssh) an
 dir = "~/.dotfiles"
 run = [
   "if [ -L ~/.config/herdr ] || [ -L ~/.config/herdr-app ]; then echo 'a Herdr config target is still a symlink; move its generated state out first' >&2; exit 1; fi",
-  "mkdir -p ~/.local ~/.ssh ~/.config/hypr ~/.config/omarchy/plugins ~/.config/uwsm/env.d ~/.config/herdr/plugins/config ~/.config/herdr-app/mods",
+  "mkdir -p ~/.local ~/.ssh ~/.config/hypr ~/.config/omarchy/plugins ~/.config/herdr/plugins/config ~/.config/herdr-app/mods",
   "for mod in herdr-app/mods/*/; do if [ -d \"$mod\" ]; then mkdir -p \"$HOME/.config/herdr-app/mods/$(basename \"$mod\")\"; fi; done",
   "for config in herdr/plugins/config/*/; do if [ -d \"$config\" ]; then mkdir -p \"$HOME/.config/herdr/plugins/config/$(basename \"$config\")\"; fi; done",
   "stow -v2 .",

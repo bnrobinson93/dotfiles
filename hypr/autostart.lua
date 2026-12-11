@@ -2,7 +2,8 @@
 
 -- Scratchpad web apps. hyprland.lua sends both to special:scratchpad by class.
 -- They go through omarchy-launch-webapp rather than naming a browser, so the
--- Helium choice lives in one place. The launcher execs its own `setsid
+-- Helium choice lives in one place (dot-local/share/applications/chromium.desktop).
+-- The launcher execs its own `setsid
 -- uwsm-app`, hence exec_on_start rather than launch_on_start, which would wrap
 -- it a second time. The Messages URL matches Omarchy's SUPER+SHIFT+CTRL+G bind
 -- so the two agree on one window.
