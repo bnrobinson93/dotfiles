@@ -53,7 +53,4 @@
   "setup.config.hyprsunset": {"label":"Sunsetr","action":"omarchy-launch-config-editor ~/.config/sunsetr/sunsetr.toml"},
   "update.process.hyprsunset": {"label":"Sunsetr","action":"uwsm-app -- sunsetr restart"},
   "update.config.hyprsunset": {"when":"false"},
-
-  // The battery-fill service returns to the normal limit on unplug.
-  "trigger.hardware.fill-to-full": {"icon":"󰂅","label":"Fill battery","description":"Charge to 100% until unplugged","aliases":["charge","battery"],"when":"command -v asusctl","checked":"test -e ~/.local/state/battery-fill-limit","action":"~/.local/bin/battery-fill toggle"},
 }
