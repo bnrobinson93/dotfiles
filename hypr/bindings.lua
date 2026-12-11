@@ -32,8 +32,8 @@ o.bind(
 -- keysym for each of these, so reaching the use printed on the key means taking
 -- the chord back from whichever Omarchy default holds it.
 
--- F8 (display/present key), was: Pseudo window.
-hl.unbind("SUPER + P")
+-- F8 (display/present key). It sends SUPER + P, not XF86Display, so this bind
+-- is what F8 does.
 o.bind("SUPER + P", "Toggle display mirroring", "omarchy-hyprland-monitor-internal-mirror toggle")
 
 -- F9 (lock key), was: Toggle workspace layout. The firmware sends SUPER + L
@@ -104,7 +104,7 @@ o.bind("MOD3 + SPACE", "Emoji picker", "omarchy-shell shell toggle omarchy.emoji
 o.bind("MOD3 + RETURN", "Terminal", { omarchy = "terminal" })
 o.bind("MOD3 + T", "Terminal", { omarchy = "terminal" })
 o.bind("MOD3 + B", "Browser", { omarchy = "browser" })
-o.bind("MOD3 + F", "File manager", { omarchy = "nautilus" })
+o.bind("MOD3 + F", "File manager", { omarchy = "files" })
 o.bind("MOD3 + N", "Editor", { omarchy = "editor" })
 o.bind("MOD3 + O", "Obsidian", { launch = "obsidian", focus = "^obsidian$" })
 o.bind("MOD3 + SLASH", "Passwords", { omarchy = "1password" })
@@ -119,7 +119,6 @@ o.bind("MOD3 + E", "Email", { webapp = "https://app.shortwave.com" })
 -- switcher that held the chord is dropped -- it is still one row down in the
 -- Omarchy menu -- and F9 push-to-talk is untouched.
 hl.unbind("SUPER + CTRL + SPACE") -- was: Background switcher
-hl.unbind("SUPER + CTRL + X") -- was: Toggle dictation
 o.bind("SUPER + CTRL + SPACE", "Toggle dictation", "voxtype record toggle")
 
 -- Windows-style ALT+TAB, from the `altswitch` plugin. The plugin owns the keys
@@ -129,12 +128,8 @@ o.bind("SUPER + CTRL + SPACE", "Toggle dictation", "voxtype record toggle")
 -- dead exactly when the plugin is not installed.
 dofile(os.getenv("HOME") .. "/.config/omarchy/plugins/io.github.pablo-merino.altswitch/altswitch.lua")
 
--- Omarchycast takes SUPER + SPACE, the chord the Omarchy menu held: it answers
--- the same "what now?" reflex and does more with it, indexing the menu's own
--- entries alongside apps, arithmetic and dates. The menu keeps its place one
--- modifier out, on SUPER + ALT + SPACE, displacing the Apps menu -- a filtered
--- view of a list Omarchycast already ranks better. The bar button and the
--- menu-button widget still summon the menu by id, so both are unaffected.
+-- Omarchycast on CTRL + SPACE. Omarchy's own CTRL + SPACE input-method bind is
+-- non-consuming and does nothing without Fcitx, so the two coexist.
 --
 -- Bound here rather than with `omarchycastd hotkey`, which writes
 -- ~/.config/hypr/omarchycast.lua and then appends a dofile to hyprland.lua
@@ -142,10 +137,7 @@ dofile(os.getenv("HOME") .. "/.config/omarchy/plugins/io.github.pablo-merino.alt
 -- and hyprland.lua is a symlink into this repo. Same command it would have
 -- written, minus the detached config. For the same reason, do not set the
 -- hotkey from the launcher's own settings pane.
-hl.unbind("SUPER + SPACE") -- was: Omarchy menu
-hl.unbind("SUPER + ALT + SPACE") -- was: Apps menu
-o.bind("SUPER + SPACE", "Omarchycast", "omarchy-shell shell toggle io.github.aditya-raj-tiwari.omarchycast")
-o.bind("SUPER + ALT + SPACE", "Omarchy menu", "omarchy-menu toggle")
+o.bind("CTRL + SPACE", "Omarchycast", "omarchy-shell shell toggle io.github.aditya-raj-tiwari.omarchycast")
 
 -- Spotify. togglePlayer defers to the plugin's shortcutPlayer setting, which
 -- defaults to "Omarchy Music app" and lands in the browser webapp; call the
