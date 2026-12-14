@@ -48,6 +48,7 @@ codex_home="${CODEX_HOME:-$HOME/.codex}"
 xdg_config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 opencode_home="$xdg_config_home/opencode"
 pi_agent_home="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
+harness_roots=("$claude_home" "$codex_home" "$opencode_home" "$pi_agent_home")
 managed_skills_state="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/managed-skills.tsv"
 # Mirrors the skills CLI: XDG_STATE_HOME wins, else ~/.agents.
 skill_lock="${XDG_STATE_HOME:+$XDG_STATE_HOME/skills}"
@@ -158,10 +159,9 @@ sync_local_addenda() {
 }
 
 deploy_harnesses() {
-  local roots=("$claude_home" "$codex_home" "$opencode_home" "$pi_agent_home")
   local root link
 
-  try mkdir -p "${roots[@]}" || true
+  try mkdir -p "${harness_roots[@]}" || true
   # Codex and Herdr own these mutable files; remove legacy Stow links only.
   try_quiet stow -D -d "$script_dir/ai" -t "$codex_home" dot-codex || true
 
@@ -170,7 +170,7 @@ deploy_harnesses() {
   # advisor.work.md) sits beside the links instead of writing into this repo.
   try stow -R --no-folding -d "$script_dir/ai" -t "$pi_agent_home" dot-pi || true
 
-  for root in "${roots[@]}"; do
+  for root in "${harness_roots[@]}"; do
     for link in "$root/AGENTS.md" "$root/CLAUDE.md"; do
       prune_managed_ai_link "$link"
     done
@@ -182,11 +182,10 @@ deploy_harnesses() {
 # Neither source is required: the Vault arrives with Syncthing's first sync, and the home
 # repo (`mise run setup:home`) only serves overlays and multi-repo work.
 link_local_skills() {
-  local roots=("$claude_home" "$codex_home" "$opencode_home" "$pi_agent_home")
   local root link
 
   # Prune before relinking, so a skill removed from its source loses its link.
-  for root in "${roots[@]}"; do
+  for root in "${harness_roots[@]}"; do
     [[ -d "$root/skills" ]] || continue
     while IFS= read -r -d '' link; do
       prune_managed_ai_link "$link"
@@ -196,14 +195,14 @@ link_local_skills() {
 
   if [[ -d "$vault_skills_dir" ]]; then
     step "link personal skills from $vault_skills_dir"
-    link_skill_source "$vault_skills_dir" "${roots[@]}"
+    link_skill_source "$vault_skills_dir" "${harness_roots[@]}"
   else
     notice "no Vault skills at $vault_skills_dir; personal skills skipped until Syncthing syncs it"
   fi
 
   if [[ -d "$home_skills_dir" ]]; then
     step "link local home skills from $home_skills_dir"
-    link_skill_source "$home_skills_dir" "${roots[@]}"
+    link_skill_source "$home_skills_dir" "${harness_roots[@]}"
   else
     notice "no home repo at $home_repo_dir; run \`mise run setup:home\` for overlays and multi-repo work"
   fi
@@ -225,7 +224,7 @@ install_pi_packages() {
 # settings.json is mutable/plugin-managed. Merge one owned key without replacing it.
 merge_claude_settings() {
   local settings="$claude_home/settings.json"
-  local statusline_cmd="bash '$claude_home/hooks/caveman-statusline.sh'"
+  local statusline_cmd="bash '$claude_home/hooks/statusline.sh'"
   local legacy_tracker_cmd="node \"$claude_home/hooks/caveman-mode-tracker.js\""
   local tmp
 

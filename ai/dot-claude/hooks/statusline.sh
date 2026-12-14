@@ -1,6 +1,5 @@
 #!/bin/bash
 # statusline for Claude Code
-# Renders caveman mode, repo, PR, branch, context, and worktree.
 
 input=$(cat)
 
@@ -15,31 +14,6 @@ YELLOW=$'\033[38;2;249;226;175m'
 TEXT=$'\033[38;2;205;214;244m'
 OVERLAY=$'\033[38;2;108;112;134m'
 OFF=$'\033[0m'
-
-# caveman mode
-FLAG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.caveman-active"
-if [ ! -L "$FLAG" ] && [ -f "$FLAG" ]; then
-  MODE=$(head -c 64 "$FLAG" 2>/dev/null | tr -d '\n\r' | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9-')
-  case "$MODE" in
-    off|lite|full|ultra|wenyan-lite|wenyan|wenyan-full|wenyan-ultra|commit|review|compress)
-      if [ -z "$MODE" ] || [ "$MODE" = "full" ]; then
-        printf '%s[CAVEMAN]%s ' "$PEACH" "$OFF"
-      else
-        SUFFIX=$(printf '%s' "$MODE" | tr '[:lower:]' '[:upper:]')
-        printf '%s[CAVEMAN:%s]%s ' "$PEACH" "$SUFFIX" "$OFF"
-      fi
-
-      # caveman savings suffix
-      if [ "${CAVEMAN_STATUSLINE_SAVINGS:-1}" != "0" ]; then
-        SAVINGS_FILE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.caveman-statusline-suffix"
-        if [ -f "$SAVINGS_FILE" ] && [ ! -L "$SAVINGS_FILE" ]; then
-          SAVINGS=$(head -c 64 "$SAVINGS_FILE" 2>/dev/null | tr -d '\000-\037')
-          [ -n "$SAVINGS" ] && printf '%s%s%s ' "$PEACH" "$SAVINGS" "$OFF"
-        fi
-      fi
-      ;;
-  esac
-fi
 
 # repo owner/name
 repo=$(echo "$input" | jq -r '.workspace.repo | if . then .owner + "/" + .name else empty end')

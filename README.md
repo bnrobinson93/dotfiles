@@ -169,7 +169,6 @@ bat cache --build
 
 # Deploy AI config and update skills/plugins
 update-skills.sh
-# Optional: FIGMA_SKILL_SOURCE=owner/repo TEACH_SKILL_SOURCE=owner/repo update-skills.sh
 
 ### Default SSH key setup (no 1Password)
 
