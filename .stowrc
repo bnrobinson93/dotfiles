@@ -16,6 +16,7 @@
 --ignore=starship
 --ignore=systemd
 --ignore=shell.*\.json
+--ignore=^shell$
 --ignore=.github
 --ignore=^\.jj$
 --ignore=.vscode

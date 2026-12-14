@@ -2,24 +2,9 @@
 # universal $fish_user_paths, so removed entries and old ordering otherwise survive.
 # Rebuild it on startup to keep the order deterministic and remove duplicate paths.
 #
-# Static list instead of globbing $HOME for bin dirs - that scan costs 200ms+ on every
-# shell start.
-set -l bin_dirs \
-    $HOME/.local/share/mise/shims \
-    $PNPM_HOME/bin \
-    $HOME/.local/share/nvim/mason/bin \
-    $HOME/.local/bin \
-    /opt/homebrew/bin \
-    /home/linuxbrew/.linuxbrew/bin \
-    $PNPM_HOME \
-    $HOME/.yarn/bin \
-    $HOME/.rvm/bin \
-    $HOME/.rd/bin \
-    $HOME/.docker/bin \
-    $HOME/.cargo/bin \
-    $HOME/go/bin \
-    $HOME/.bun/bin \
-    $HOME/.opencode/bin
+# Static list (shell/path) instead of globbing $HOME for bin dirs - that scan costs
+# 200ms+ on every shell start.
+set -l bin_dirs (string match -rv '^\s*(#|$)' <$__shell_data/path | string replace -r '^~' $HOME)
 
 set -l clean_bin_dirs
 for dir in $bin_dirs

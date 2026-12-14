@@ -1,0 +1,18 @@
+# Prepended to PATH in this order by fish (conf.d/01-paths.fish) and zsh
+# (dot-zshenv, dot-zprofile). Missing directories are skipped; a leading ~
+# expands to $HOME. Shims sit ahead of ~/.local/bin so the mise-pinned tool wins.
+~/.local/share/mise/shims
+~/.local/share/pnpm/bin
+~/.local/share/nvim/mason/bin
+~/.local/bin
+/opt/homebrew/bin
+/home/linuxbrew/.linuxbrew/bin
+~/.local/share/pnpm
+~/.yarn/bin
+~/.rvm/bin
+~/.rd/bin
+~/.docker/bin
+~/.cargo/bin
+~/go/bin
+~/.bun/bin
+~/.opencode/bin

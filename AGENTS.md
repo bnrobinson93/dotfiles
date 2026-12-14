@@ -74,6 +74,9 @@ etc.) execute directly from install dirs instead of paying shim resolution on ev
 (~160ms on macOS vs ~11ms for `mise hook-env`). Non-interactive shells keep shims on `PATH`.
 Keep everything else off the startup path:
 
+- A plain env var or PATH dir goes in `shell/env` or `shell/path`, which both shells read.
+  `shell/` is not stowed: each reader finds it through its own stow symlink's real path.
+
 - Never `tool init | source` for static tool inits (starship, zoxide, atuin, completions).
   Cache generated init with `__cache_gen` (same name in `fish/functions/` and `dot-zshrc`),
   and cache the init a tool *runs*, not a stub that re-invokes it (starship needs

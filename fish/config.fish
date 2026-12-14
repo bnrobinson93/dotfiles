@@ -13,5 +13,3 @@ if status is-interactive
         eval (~/.local/try.rb init $TRY_CLI_DIR | string collect)
     end
 end
-
-set -gx GOPRIVATE "github.com/virtru-corp/*"

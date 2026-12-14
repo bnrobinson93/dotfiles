@@ -1,12 +1,10 @@
-export ANDROID_SDK=$HOME/Android/sdk
-export BUN_INSTALL="$HOME/.bun"
-export PNPM_HOME="$HOME/.local/share/pnpm"
-export KUBECONFIG="$HOME/.kube/config"
-export TRY_PATH="$HOME/Documents/code/tries"
-export BAT_THEME="Catppuccin Mocha"
-export NODE_USE_SYSTEM_CA=1
-
-export GOPRIVATE="github.com/virtru-corp/*"
+# shell/ is not stowed: reach it through this file's real path in the repo.
+_shell_data=${${(%):-%x}:A:h:h}/shell
+while IFS='=' read -r name value; do
+  [[ -z $name || $name == \#* ]] && continue
+  export "$name=${value/#\~/$HOME}"
+done < "$_shell_data/env"
+unset name value
 
 # The macOS path contains a space: as an unquoted brace expansion this silently matches nothing.
 for onepassword_ssh_sock in \
@@ -17,26 +15,17 @@ do
 done
 unset onepassword_ssh_sock
 
-zshenv_path_dirs=()
-for dir in \
-  "$HOME/.local/bin" \
-  "$HOME/.local/share/mise/shims" \
-  /opt/homebrew/bin \
-  /home/linuxbrew/.linuxbrew/bin \
-  "$PNPM_HOME/bin" \
-  "$PNPM_HOME" \
-  "$BUN_INSTALL/bin" \
-  "$HOME/go/bin" \
-  "$HOME/.cargo/bin" \
-  "$HOME/.docker/bin" \
-  "$HOME/.rd/bin" \
-  "$HOME/.yarn/bin" \
-  "$HOME/.opencode/bin"
-do
-  [[ -d "$dir" ]] && zshenv_path_dirs+=("$dir")
-done
-path=($zshenv_path_dirs $path)
+_shell_path_prepend() {
+  local dir
+  local -a dirs
+  while read -r dir; do
+    [[ -z $dir || $dir == \#* ]] && continue
+    dir=${dir/#\~/$HOME}
+    [[ -d $dir ]] && dirs+=("$dir")
+  done < "$_shell_data/path"
+  path=($dirs $path)
+}
 typeset -U path
+_shell_path_prepend
 export PATH
-unset zshenv_path_dirs dir
 [ -s "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"

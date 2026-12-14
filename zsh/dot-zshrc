@@ -7,20 +7,13 @@ compinit -C -d "$_zcompdump"
 [[ "$_zcompdump.zwc" -nt "$_zcompdump" ]] || zcompile "$_zcompdump"
 unset _zcompdump
 
-export LANG=en_US.UTF-8
 if [[ -n $SSH_CONNECTION ]]; then
    type vim >/dev/null 2>&1 && export EDITOR='vim' || export EDITOR='vi'
 else
    export EDITOR='nvim'
 fi
 
-export ZETTELKASTEN=$HOME/Documents/Vault
-export HOMEBREW_AUTO_UPDATE_SECS=$((4*60*60))
-
 unsetopt no_match
-
-# Nerd-font glyphs sit in private-use ranges; less escapes them without this.
-export LESSUTFCHARDEF="E000-F8FF:p,F0000-FFFFD:p,100000-10FFFD:p"
 
 # Guarded on interactive: these shadow standard command names, and agent tool
 # calls source this file explicitly, so they must see real POSIX behavior.
@@ -305,7 +298,7 @@ if [[ -d /opt/homebrew || -d /home/linuxbrew/.linuxbrew ]]; then
       test -d /home/linuxbrew/.linuxbrew && eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
       test -d /opt/homebrew && eval "$(/opt/homebrew/bin/brew shellenv)"
       # WARN: shellenv prepends brew's bin, so without this brew's tools shadow mise's.
-      path=("$HOME/.local/bin" "$HOME/.local/share/mise/shims" $path)
+      _shell_path_prepend
       export HOMEBREW_AUTO_UPDATE_SECS=$((60 * 60 * 24))
       BREW_COMPLETE=1
     fi
