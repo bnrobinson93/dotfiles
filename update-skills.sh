@@ -169,6 +169,7 @@ deploy_harnesses() {
   # Unfolded so a machine-local agent copied into ~/.pi/agent/agents (the work
   # advisor.work.md) sits beside the links instead of writing into this repo.
   try stow -R --no-folding -d "$script_dir/ai" -t "$pi_agent_home" dot-pi || true
+  try stow -R --no-folding -d "$script_dir/ai" -t "$opencode_home" dot-opencode || true
 
   for root in "${harness_roots[@]}"; do
     for link in "$root/AGENTS.md" "$root/CLAUDE.md"; do
