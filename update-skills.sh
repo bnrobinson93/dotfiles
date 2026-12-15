@@ -159,17 +159,26 @@ sync_local_addenda() {
 }
 
 deploy_harnesses() {
-  local root link
+  local root link profile target src_dir dst_root advisor_src
 
   try mkdir -p "${harness_roots[@]}" || true
   # Codex and Herdr own these mutable files; remove legacy Stow links only.
   try_quiet stow -D -d "$script_dir/ai" -t "$codex_home" dot-codex || true
 
   try stow -R -d "$script_dir/ai" -t "$claude_home" dot-claude || true
-  # Unfolded so a machine-local agent copied into ~/.pi/agent/agents (the work
-  # advisor.work.md) sits beside the links instead of writing into this repo.
+  # Unfolded so profile-selected agents (advisor.md) and local files sit beside stowed links.
   try stow -R --no-folding -d "$script_dir/ai" -t "$pi_agent_home" dot-pi || true
   try stow -R --no-folding -d "$script_dir/ai" -t "$opencode_home" dot-opencode || true
+
+  profile=$(active_profile)
+  for target in "dot-pi-profiles:$pi_agent_home" "dot-opencode-profiles:$opencode_home"; do
+    src_dir="${target%%:*}"
+    dst_root="${target#*:}"
+    advisor_src="$script_dir/ai/$src_dir/advisor.$profile.md"
+    [[ -f "$advisor_src" ]] || advisor_src="$script_dir/ai/$src_dir/advisor.personal.md"
+    mkdir -p "$dst_root/agents"
+    ln -sfn "$advisor_src" "$dst_root/agents/advisor.md"
+  done
 
   for root in "${harness_roots[@]}"; do
     for link in "$root/AGENTS.md" "$root/CLAUDE.md"; do
