@@ -1,0 +1,17 @@
+# Exported by fish (conf.d/00-env.fish) and zsh (dot-zshenv) at startup.
+# NAME=value, one per line. The value runs literally to the end of the line;
+# a leading ~ expands to $HOME.
+LANG=en_US.UTF-8
+ZETTELKASTEN=~/Documents/Vault
+BUN_INSTALL=~/.bun
+PNPM_HOME=~/.local/share/pnpm
+ANDROID_SDK=~/Android/sdk
+KUBECONFIG=~/.kube/config
+TRY_PATH=~/Documents/code/tries
+MISE_LOCKED=0
+NODE_USE_SYSTEM_CA=1
+GOPRIVATE=github.com/virtru-corp/*
+HOMEBREW_AUTO_UPDATE_SECS=14400
+BAT_THEME=Catppuccin Mocha
+# Nerd-font glyphs sit in private-use ranges; less escapes them without this.
+LESSUTFCHARDEF=E000-F8FF:p,F0000-FFFFD:p,100000-10FFFD:p

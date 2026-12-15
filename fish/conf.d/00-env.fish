@@ -1,4 +1,8 @@
-set -gx LANG en_US.UTF-8
+# shell/ is not stowed: reach it through this file's real path in the repo.
+set -g __shell_data (path dirname (path dirname (path dirname (path resolve (status current-filename)))))/shell
+for line in (string match -rv '^\s*(#|$)' <$__shell_data/env | string replace '=~' "=$HOME")
+    set -gx (string split -m1 = -- $line)
+end
 
 if set -q SSH_CONNECTION
     if type -q vim
@@ -9,18 +13,6 @@ if set -q SSH_CONNECTION
 else
     set -gx EDITOR nvim
 end
-
-set -gx ZETTELKASTEN $HOME/Documents/Vault
-set -gx BUN_INSTALL $HOME/.bun
-set -gx PNPM_HOME $HOME/.local/share/pnpm
-set -gx ANDROID_SDK $HOME/Android/sdk
-set -gx KUBECONFIG $HOME/.kube/config
-set -gx MISE_LOCKED 0
-set -gx NODE_USE_SYSTEM_CA 1
-
-set -gx TRY_PATH $HOME/Documents/code/tries
-
-set -gx HOMEBREW_AUTO_UPDATE_SECS (math 4 \* 60 \* 60)
 
 # SSH signing (1Password); SSH auth stays scoped by ~/.ssh/config.
 # Each `uname` is a ~0.6ms fork on the startup path.
@@ -51,11 +43,6 @@ else
         end
     end
 end
-
-# Nerd-font glyphs sit in private-use ranges; less escapes them without this.
-set -gx LESSUTFCHARDEF "E000-F8FF:p,F0000-FFFFD:p,100000-10FFFD:p"
-
-set -gx BAT_THEME "Catppuccin Mocha"
 
 # Uncached, `vivid generate` costs ~900ms per shell start. `read` rather than
 # `cat` keeps the warm path fork-free.

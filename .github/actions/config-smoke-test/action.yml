@@ -57,6 +57,24 @@ runs:
         echo "$out"
         grep -q 'ZSH_OK status=0' <<<"$out"
 
+    - name: Fish and zsh export the same shell/env and shell/path
+      shell: bash
+      # env -i so the runner's own LANG or PATH can't stand in for a reader that failed.
+      run: |
+        cd ~/.dotfiles
+        clean() { env -i HOME="$HOME" PATH=/usr/bin:/bin "$@"; }
+        names=$(grep -Ev '^\s*(#|$)' shell/env | cut -d= -f1 | paste -sd'|')
+        dirs=$(grep -Ev '^\s*(#|$)' shell/path | sed "s|^~|$HOME|")
+        snapshot() {
+          out=$(clean "$1" -c env)
+          grep -E "^($names)=" <<<"$out" | sort
+          grep '^PATH=' <<<"$out" | cut -d= -f2- | tr : '\n' | grep -Fx "$dirs"
+        }
+        zsh_env=$(snapshot zsh)
+        echo "$zsh_env"
+        grep -qx 'MISE_LOCKED=0' <<<"$zsh_env"
+        diff <(snapshot fish) - <<<"$zsh_env"
+
     - name: Tmux config parses
       shell: bash
       # Session runs default shell (stays alive, unlike `true` which raced the
