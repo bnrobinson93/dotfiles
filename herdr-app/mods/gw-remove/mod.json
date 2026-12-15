@@ -1,0 +1,1 @@
+{ "place": "none", "title": "Remove Git worktree", "overlay": { "kind": "dialog", "width": 460 } }
