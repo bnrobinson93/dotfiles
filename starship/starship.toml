@@ -104,7 +104,7 @@ crust = "#11111b"
 # allowlist, so modules not listed there never run.
 [custom.jj]
 command = '''
-jj log --revisions @ --no-graph --ignore-working-copy --color always --limit 1 --template '
+jj show --no-patch --ignore-working-copy --color always --template '
   separate(" ",
     change_id.shortest(4),
     bookmarks,
@@ -121,9 +121,18 @@ jj log --revisions @ --no-graph --ignore-working-copy --color always --limit 1 -
       "(no description set)",
     ) ++ raw_escape_sequence("\x1b[1;37m"),
   )
-'
+' @
 '''
-when = '[ -d .jj ] || jj root --ignore-working-copy >/dev/null 2>&1'
+when = '''
+dir=$(pwd -P)
+while [ "$dir" != / ]; do
+  [ -d "$dir/.jj" ] && exit 0
+  dir=${dir%/*}
+  [ -n "$dir" ] || dir=/
+done
+[ -d /.jj ]
+'''
+shell = ["sh"]
 ignore_timeout = false
 description = "The current jj status"
 symbol = " "
