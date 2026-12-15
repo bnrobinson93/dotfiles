@@ -9,6 +9,11 @@
 	default = current
 [pull]
   rebase = false
+[rebase]
+  updateRefs = true
+  autoSquash = true
+[rerere]
+  enabled = true
 [alias]
   l = log --color --graph --pretty=format:'%Cred%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit --branches
   s = status --short
