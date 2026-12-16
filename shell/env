@@ -13,5 +13,6 @@ NODE_USE_SYSTEM_CA=1
 GOPRIVATE=github.com/virtru-corp/*
 HOMEBREW_AUTO_UPDATE_SECS=14400
 BAT_THEME=Catppuccin Mocha
+T3CODE_TELEMETRY_ENABLED=false
 # Nerd-font glyphs sit in private-use ranges; less escapes them without this.
 LESSUTFCHARDEF=E000-F8FF:p,F0000-FFFFD:p,100000-10FFFD:p
