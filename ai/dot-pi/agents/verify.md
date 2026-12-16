@@ -1,7 +1,7 @@
 ---
 name: verify
 description: Use the implemented feature the way a user would, against the approved acceptance criteria, before code review.
-model: google/gemini-4-neon
+model: anthropic/claude-sonnet-5-5
 thinking: high
 tools: read,bash,grep,find,ls
 inactivityTimeout: 900

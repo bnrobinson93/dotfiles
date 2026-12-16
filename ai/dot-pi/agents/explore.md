@@ -1,7 +1,7 @@
 ---
 name: explore
 description: Codebase search in its own context; returns the files that matter and how they connect, never raw file dumps.
-model: google/gemini-4-neon
+model: anthropic/claude-sonnet-5-5
 thinking: medium
 tools: read,bash,grep,find,ls,write
 inactivityTimeout: 600

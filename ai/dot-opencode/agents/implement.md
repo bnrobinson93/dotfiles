@@ -1,7 +1,7 @@
 ---
 description: Implement an approved Matt-style spec in an independent writable context.
 mode: subagent
-model: openai/gpt-6-luna#xhigh
+model: anthropic/claude-sonnet-5-5#high
 permission:
   task: deny
 ---

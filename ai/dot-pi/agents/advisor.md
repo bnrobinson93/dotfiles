@@ -1,7 +1,7 @@
 ---
 name: advisor
 description: Second opinion from a stronger model, before acting on a costly or hard-to-reverse decision, and on every `research` findings file once its background agent returns.
-model: openai/gpt-6.2-astra
+model: anthropic/claude-opus-5-5
 thinking: high
 tools: read,bash,grep,find,ls
 inactivityTimeout: 600

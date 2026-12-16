@@ -1,7 +1,7 @@
 ---
 name: grill-me-with-docs
 description: Persistent Matt-style interview that sharpens an effort and writes its domain docs.
-model: google/gemini-4-neon
+model: anthropic/claude-opus-5-5
 thinking: high
 tools: read,bash,edit,write,grep,find,ls
 inactivityTimeout: 600

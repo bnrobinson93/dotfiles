@@ -1,7 +1,7 @@
 ---
 name: sara-review
 description: Independent frontend review; applies the `sara-review` skill, whose description defines its scope.
-model: google/gemini-4-neon
+model: anthropic/claude-sonnet-5-5
 thinking: medium
 tools: read,bash,grep,find,ls
 inactivityTimeout: 600

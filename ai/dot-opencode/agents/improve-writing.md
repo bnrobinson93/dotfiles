@@ -1,7 +1,7 @@
 ---
 description: Strips AI-generated phrasing, bold-caption bullet walls, and synthetic contrasts from LLM-drafted docs, reshaping them into plain human prose.
 mode: subagent
-model: google/gemini-4-neon#medium
+model: anthropic/claude-sonnet-5-5#medium
 permission:
   bash: deny
   task: deny

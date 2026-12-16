@@ -60,6 +60,8 @@ vault_skills_dir="${VAULT_SKILLS_DIR:-$HOME/Documents/Vault/.agents/skills}"
 home_repo_dir="${HOME_REPO_DIR:-$HOME/Documents/code/home}"
 home_skills_dir="$home_repo_dir/.agents/skills"
 home_local_dir="$home_repo_dir/.agents/local"
+home_agent_models="$home_repo_dir/.agents/agent-models.tsv"
+agent_overlays_dir="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/agent-overlays"
 ai_local_dir="$xdg_config_home/ai-local"
 
 have() {
@@ -158,27 +160,73 @@ sync_local_addenda() {
   done
 }
 
+apply_agent_model_overlays() {
+  local agent model thinking opencode_model src dst
+
+  rm -rf "$agent_overlays_dir"
+  [[ -f "$home_agent_models" ]] || return 0
+
+  step "apply local agent model overlays from $home_agent_models"
+  mkdir -p "$agent_overlays_dir/opencode" "$agent_overlays_dir/pi" "$opencode_home/agents" "$pi_agent_home/agents"
+
+  while IFS=$'\t' read -r agent model thinking; do
+    [[ -n "${agent:-}" && "$agent" != \#* && -n "${model:-}" ]] || continue
+    thinking="${thinking:-}"
+
+    src="$script_dir/ai/dot-opencode/agents/$agent.md"
+    if [[ -f "$src" ]]; then
+      opencode_model="$model${thinking:+#$thinking}"
+      dst="$agent_overlays_dir/opencode/$agent.md"
+      awk -v model="$opencode_model" '
+        NR == 1 && /^---$/ { in_fm = 1; print; next }
+        in_fm && /^---$/ { in_fm = 0; print; next }
+        in_fm && /^model:[[:space:]]*/ { print "model: " model; next }
+        { print }
+      ' "$src" >"$dst"
+      ln -sfn "$dst" "$opencode_home/agents/$agent.md"
+    fi
+
+    src="$script_dir/ai/dot-pi/agents/$agent.md"
+    if [[ -f "$src" ]]; then
+      dst="$agent_overlays_dir/pi/$agent.md"
+      awk -v model="$model" -v thinking="$thinking" '
+        NR == 1 && /^---$/ { in_fm = 1; print; next }
+        in_fm && /^---$/ { in_fm = 0; print; next }
+        in_fm && /^model:[[:space:]]*/ { print "model: " model; next }
+        in_fm && thinking != "" && /^thinking:[[:space:]]*/ { print "thinking: " thinking; next }
+        { print }
+      ' "$src" >"$dst"
+      ln -sfn "$dst" "$pi_agent_home/agents/$agent.md"
+    fi
+  done <"$home_agent_models"
+}
+
 deploy_harnesses() {
-  local root link profile target src_dir dst_root advisor_src
+  local root link dst_root
 
   try mkdir -p "${harness_roots[@]}" || true
   # Codex and Herdr own these mutable files; remove legacy Stow links only.
   try_quiet stow -D -d "$script_dir/ai" -t "$codex_home" dot-codex || true
 
+  # Remove generated/local agent overlays (and legacy profile links) before restowing
+  # so Stow never treats them as foreign conflicts.
+  for dst_root in "$pi_agent_home" "$opencode_home"; do
+    [[ -d "$dst_root/agents" ]] || continue
+    while IFS= read -r -d '' link; do
+      case "$(readlink "$link")" in
+        "$agent_overlays_dir/"* | "$home_repo_dir/.agents/"* | */ai/dot-*-profiles/*)
+          rm -f "$link"
+          ;;
+      esac
+    done < <(find "$dst_root/agents" -maxdepth 1 -type l -print0 2>/dev/null)
+  done
+
   try stow -R -d "$script_dir/ai" -t "$claude_home" dot-claude || true
-  # Unfolded so profile-selected agents (advisor.md) and local files sit beside stowed links.
+  # Unfolded so generated model overlays and local files sit beside stowed links.
   try stow -R --no-folding -d "$script_dir/ai" -t "$pi_agent_home" dot-pi || true
   try stow -R --no-folding -d "$script_dir/ai" -t "$opencode_home" dot-opencode || true
 
-  profile=$(active_profile)
-  for target in "dot-pi-profiles:$pi_agent_home" "dot-opencode-profiles:$opencode_home"; do
-    src_dir="${target%%:*}"
-    dst_root="${target#*:}"
-    advisor_src="$script_dir/ai/$src_dir/advisor.$profile.md"
-    [[ -f "$advisor_src" ]] || advisor_src="$script_dir/ai/$src_dir/advisor.personal.md"
-    mkdir -p "$dst_root/agents"
-    ln -sfn "$advisor_src" "$dst_root/agents/advisor.md"
-  done
+  apply_agent_model_overlays
 
   for root in "${harness_roots[@]}"; do
     for link in "$root/AGENTS.md" "$root/CLAUDE.md"; do

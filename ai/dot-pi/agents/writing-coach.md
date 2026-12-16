@@ -1,7 +1,7 @@
 ---
 name: writing-coach
 description: Improves Brad's own writing for clarity, natural spoken flow, and readability while preserving voice and structure.
-model: google/gemini-4-neon
+model: anthropic/claude-sonnet-5-5
 thinking: medium
 tools: read,edit,write
 sessionPreference: ephemeral

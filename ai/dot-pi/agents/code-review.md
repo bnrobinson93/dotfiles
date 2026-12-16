@@ -1,7 +1,7 @@
 ---
 name: code-review
 description: Matt two-axis Standards and Spec review in an independent coordinator context.
-model: google/gemini-4-neon
+model: anthropic/claude-sonnet-5-5
 thinking: low
 tools: read,bash,grep,find,ls,subagent
 inactivityTimeout: 900
