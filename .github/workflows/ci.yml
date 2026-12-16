@@ -38,6 +38,9 @@ jobs:
           zsh -n zsh/dot-zshrc
           zsh -n zsh/dot-zshenv
 
+      - name: Agent workflow guard tests
+        run: node --test ai/shared/workflow-guards.test.mjs
+
       - name: Stow ignores do not reach the ai/ payload
         # stow reads .stowrc from the cwd, so the ignore list written for `stow .` also
         # applies to update-skills.sh's `stow -d ai dot-claude|dot-pi`. A pattern matching
