@@ -2,7 +2,7 @@
 description: One axis of a two-axis code review, run in isolation from the other axis.
 mode: subagent
 hidden: true
-model: google/gemini-4-neon#high
+model: anthropic/claude-opus-5-5#high
 permission:
   edit: deny
   task: deny

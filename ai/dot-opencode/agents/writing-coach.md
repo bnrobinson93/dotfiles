@@ -1,7 +1,7 @@
 ---
 description: Improves Brad's own writing for clarity, natural spoken flow, and readability while preserving voice and structure.
 mode: subagent
-model: google/gemini-4-neon#medium
+model: anthropic/claude-sonnet-5-5#medium
 permission:
   bash: deny
   task: deny

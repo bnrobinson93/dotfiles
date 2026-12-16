@@ -1,7 +1,7 @@
 ---
 description: Persistent Matt-style interview that sharpens an effort and writes its domain docs.
 mode: subagent
-model: google/gemini-4-neon#high
+model: anthropic/claude-opus-5-5#high
 permission:
   task: deny
 ---

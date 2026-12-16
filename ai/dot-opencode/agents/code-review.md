@@ -1,7 +1,7 @@
 ---
 description: Matt two-axis Standards and Spec review in an independent coordinator context.
 mode: subagent
-model: google/gemini-4-neon#low
+model: anthropic/claude-sonnet-5-5#low
 permission:
   edit: deny
   task:

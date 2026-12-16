@@ -1,7 +1,7 @@
 ---
 description: Independent frontend review; applies the `sara-review` skill, whose description defines its scope.
 mode: subagent
-model: google/gemini-4-neon#medium
+model: anthropic/claude-sonnet-5-5#medium
 permission:
   edit: deny
   task: deny

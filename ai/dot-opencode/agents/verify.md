@@ -1,7 +1,7 @@
 ---
 description: Use the implemented feature the way a user would, against the approved acceptance criteria, before code review.
 mode: subagent
-model: google/gemini-4-neon#high
+model: anthropic/claude-sonnet-5-5#high
 permission:
   edit: deny
   task: deny

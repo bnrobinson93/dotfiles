@@ -1,8 +1,8 @@
 ---
 name: design-qa
 description: Compare changed UI to Figma with MCP and browser screenshots, then fix visual mismatches before review.
-model: google/gemini-4-neon
-thinking: low
+model: anthropic/claude-sonnet-5-5
+thinking: medium
 tools: read,bash,write,grep,find,ls
 inactivityTimeout: 900
 sessionPreference: ephemeral

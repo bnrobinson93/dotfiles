@@ -1,7 +1,7 @@
 ---
 description: Compare changed UI to Figma with MCP and browser screenshots, then fix visual mismatches before review.
 mode: subagent
-model: google/gemini-4-neon#high
+model: anthropic/claude-sonnet-5-5#medium
 permission:
   task: deny
 ---

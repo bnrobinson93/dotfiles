@@ -1,7 +1,7 @@
 ---
 description: Codebase search in its own context; returns the files that matter and how they connect, never raw file dumps.
 mode: subagent
-model: google/gemini-4-neon#medium
+model: anthropic/claude-sonnet-5-5#medium
 permission:
   task: deny
 ---
