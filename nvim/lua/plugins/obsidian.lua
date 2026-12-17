@@ -252,8 +252,43 @@ local function month_ts(ctx, offset)
   })
 end
 
+-- Weeks run Sunday-Saturday and are named like the app's periodic-notes plugin
+-- (gggg-[W]ww): week 1 contains January 1. strftime's %V is ISO and differs.
+local function week_name(ts)
+  local t = os.date("*t", ts)
+  local saturday = os.date("*t", os.time({ year = t.year, month = t.month, day = t.day + 7 - t.wday, hour = 12 }))
+  return string.format("%d-W%02d", saturday.year, math.floor((saturday.yday - 1) / 7) + 1)
+end
+
+-- The Wednesday of the titled week: its month holds most of the week's days.
+local function week_ts(ctx, offset)
+  local year, week = template_title(ctx):match("(%d%d%d%d)%-W(%d%d)")
+  local t = os.date("*t")
+  if year then
+    t = os.date("*t", os.time({ year = tonumber(year), month = 1, day = 1 + (tonumber(week) - 1) * 7, hour = 12 }))
+  end
+  return os.time({ year = t.year, month = t.month, day = t.day - t.wday + 4 + offset * 7, hour = 12 })
+end
+
+local function weekly_significant(ctx)
+  local first = os.date("*t", month_ts(ctx, 0))
+  local blocks = {}
+  local day = 1 + (4 - first.wday) % 7
+  while true do
+    local wednesday = os.time({ year = first.year, month = first.month, day = day, hour = 12 })
+    if os.date("*t", wednesday).month ~= first.month then
+      break
+    end
+    local week = week_name(wednesday)
+    blocks[#blocks + 1] = ("> **[[%s]]**\n> ![[%s#^significant]]"):format(week, week)
+    day = day + 7
+  end
+  return ">[!summary]- Weekly significant events\n" .. table.concat(blocks, "\n>\n")
+end
+
 local function year_ts(ctx, offset)
-  local year = template_title(ctx):match("(%d%d%d%d)")
+  local title = template_title(ctx)
+  local year = title:match("%d%d%d%d%-W%d%d") and os.date("%Y", week_ts(ctx, 0)) or title:match("(%d%d%d%d)")
   return os.time({
     year = (tonumber(year) or tonumber(os.date("%Y"))) + offset,
     month = 1,
@@ -274,18 +309,6 @@ local function day_ts(ctx, offset)
     day = tonumber(day) + offset,
     hour = 12,
   })
-end
-
-local function week_ts(ctx, offset)
-  local year, week = template_title(ctx):match("(%d%d%d%d)%-W(%d%d)")
-  if not year or not week then
-    return os.time() + offset * 7 * 86400
-  end
-
-  local jan4 = os.time({ year = tonumber(year), month = 1, day = 4, hour = 12 })
-  local days_since_monday = (tonumber(os.date("%w", jan4)) + 6) % 7
-  local week1_monday = jan4 - days_since_monday * 86400
-  return week1_monday + (tonumber(week) - 1 + offset) * 7 * 86400
 end
 
 local function jump_to_template_cursor(bufnr)
@@ -862,8 +885,10 @@ return {
             file:close()
             body = body:gsub("{{cursor}}", "__CURSOR__")
             body = body:gsub("{{month}}", os.date("%Y-%m", week_ts(ctx, 0)))
-            body = body:gsub("{{week}}", os.date("%G-W%V", day_ts(ctx, 0)))
+            body = body:gsub("{{week}}", week_name(day_ts(ctx, 0)))
             body = body:gsub("{{year}}", os.date("%Y", year_ts(ctx, 0)))
+            body = body:gsub("{{quarter}}", tostring(math.ceil(tonumber(os.date("%m", month_ts(ctx, 0))) / 3)))
+            body = body:gsub("{{weekly_significant}}", weekly_significant(ctx))
             local bufnr = ctx_buf(ctx)
             body = drop_known_sections(body, existing_headings(bufnr), buffer_has(bufnr, "^#%s+"))
             schedule_template_cleanup(ctx)
@@ -883,7 +908,7 @@ return {
             return os.date("%Y-%m", day_ts(ctx, 0))
           end,
           last_week = function(ctx)
-            return os.date("%G-W%V", week_ts(ctx, -1))
+            return week_name(week_ts(ctx, -1))
           end,
           month = function(ctx)
             return os.date("%Y-%m", week_ts(ctx, 0))
@@ -892,7 +917,7 @@ return {
             return os.date("%Y-%m", month_ts(ctx, 1))
           end,
           next_week = function(ctx)
-            return os.date("%G-W%V", week_ts(ctx, 1))
+            return week_name(week_ts(ctx, 1))
           end,
           next_year = function(ctx)
             return os.date("%Y", year_ts(ctx, 1))
@@ -901,7 +926,7 @@ return {
             return os.date("%Y-%m", month_ts(ctx, -1))
           end,
           prev_week = function(ctx)
-            return os.date("%G-W%V", week_ts(ctx, -1))
+            return week_name(week_ts(ctx, -1))
           end,
           prev_year = function(ctx)
             return os.date("%Y", year_ts(ctx, -1))
@@ -913,7 +938,7 @@ return {
             return os.date("%Y-%m-%d", day_ts(ctx, 1))
           end,
           week = function(ctx)
-            return os.date("%G-W%V", day_ts(ctx, 0))
+            return week_name(day_ts(ctx, 0))
           end,
           year = function(ctx)
             return os.date("%Y", year_ts(ctx, 0))
