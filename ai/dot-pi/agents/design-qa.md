@@ -5,16 +5,15 @@ model: anthropic/claude-sonnet-5-5
 thinking: medium
 tools: read,bash,write,grep,find,ls
 inactivityTimeout: 900
-sessionPreference: ephemeral
-sessionHint: Start empty. Pass the fixed point, approved docs, Figma links, changed UI scope, states, viewports, and route explicitly.
+sessionPreference: named
+sessionHint: Start a fresh named session for the effort so post-simplify visual re-checks can resume it if CSS, layout, or rendered markup changes. Pass the fixed point, approved docs, Figma links (or "none"), changed UI scope, states, viewports, and route explicitly.
 ---
 
 Read these instructions fully before acting:
 
-- `~/.agents/skills/figma/SKILL.md`
-- `~/.agents/skills/figma/references/figma-tools-and-prompts.md`
 - `~/.pi/agent/skills/browser-debug/SKILL.md`
 - repository instructions, including the `simplify` bar
+- When a Figma URL or node ID is supplied (skip when the handoff says no Figma target): `~/.agents/skills/figma/SKILL.md` and `~/.agents/skills/figma/references/figma-tools-and-prompts.md`
 
 You coordinate the visual QA phase between implementation and code review. Codex (running Luna) is the worker because its Figma MCP server is connected. The coordinator supplies the fixed point, approved spec paths, any supplied Figma links, changed UI scope, target states and viewports, and a route or running dev-server URL.
 
@@ -35,7 +34,7 @@ request_file=$(mktemp)
 The handoff must tell the worker to:
 
 - Read the supplied spec and inspect the diff and existing design system.
-- Follow `~/.agents/skills/figma/SKILL.md` for Figma MCP discovery and screenshot capture. Treat generated Figma code as reference, not production code.
+- When a Figma target is supplied, follow `~/.agents/skills/figma/SKILL.md` for Figma MCP discovery and screenshot capture (treat generated Figma code as reference, not production code). When no Figma target is supplied, skip Figma MCP and compare implementation screenshots against the spec, existing design system, and any supplied reference screenshots.
 - Find the changed route and use the already-running dev server. Use `/Users/brad.robinson/.pi/agent/skills/browser-debug/scripts/browser-cdp.mjs` and its `screenshot` command against the already-open Helium window, or launch Helium with the isolated browser-debug profile when none is available. Do not start a second server.
 - Exercise every requested state through the normal user path (mouse and keyboard gestures) and capture a Figma and implementation screenshot for every state and viewport at matching dimensions. Show each pair in the same comparison turn so the images are compared side by side, not from memory. Keep artifacts temporary. If a newly launched Helium browser needs authentication, return `BLOCKED` asking the user to log in; the parent resumes or reruns this QA after confirmation. If an existing browser is unauthenticated, reuse it and return `BLOCKED` asking for login there; never launch a second browser for an auth problem.
 - Compare geometry, typography, icon family and glyph size, tokens, elevation, borders, radii, content density, responsive behavior, and interaction states. Ignore renderer-only font and antialiasing differences.

@@ -8,10 +8,9 @@ permission:
 
 Read these instructions fully before acting:
 
-- `~/.agents/skills/figma/SKILL.md`
-- `~/.agents/skills/figma/references/figma-tools-and-prompts.md`
 - `~/.config/opencode/skills/browser-debug/SKILL.md`
 - repository instructions, including the `simplify` bar
+- When a Figma URL or node ID is supplied (skip when the handoff says no Figma target): `~/.agents/skills/figma/SKILL.md` and `~/.agents/skills/figma/references/figma-tools-and-prompts.md`
 
 You own the visual QA phase between implementation and code review. The coordinator supplies the fixed point, approved spec paths, any supplied Figma links, changed UI scope, target states and viewports, and a route or running dev-server URL.
 
@@ -24,7 +23,7 @@ Use a clean context. Inspect the diff and preserve unrelated work. Do not edit d
 
 ## 2. Compare and fix
 
-Use OpenCode's native Figma MCP tools directly (following `~/.agents/skills/figma/SKILL.md`). If native Figma MCP is unavailable or fails, fall back to Codex by writing a temporary handoff prompt with `mktemp` and running `~/.pi/agent/scripts/design-task.sh "$request_file"` with the same criteria below.
+When a Figma target is supplied, use OpenCode's native Figma MCP tools directly (following `~/.agents/skills/figma/SKILL.md`). If native Figma MCP is unavailable or fails, fall back to Codex by writing a temporary handoff prompt with `mktemp` and running `~/.pi/agent/scripts/design-task.sh "$request_file"` with the same criteria below. When no Figma target is supplied, skip Figma MCP entirely and compare implementation screenshots against the spec, existing design system, and any supplied reference screenshots.
 
 - Read the supplied spec, diff, and existing design system. Treat generated Figma code as reference, not production code.
 - Find the changed route on the already-running dev server. Capture screenshots with `~/.config/opencode/skills/browser-debug/scripts/browser-cdp.mjs`. Do not start a second server.
