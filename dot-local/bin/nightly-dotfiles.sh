@@ -78,6 +78,13 @@ flock -n 9 || { echo "another run holds the lock; exiting"; exit 0; }
 
 cd "$DOTFILES" || exit 1
 
+# WARN: source before `jj sync`, or the running script meets a newer version's functions.
+source "$DOTFILES/setup/nightly/reply.sh" || exit 1
+
+# WARN: not `grep -v`, which exits 1 when it filters every line; under pipefail that reads
+# as the command itself failing.
+drop_hints() { sed '/^Hint:/d'; }
+
 # One open issue per failure headline; a reopen or a second copy is just noise.
 alert() {
   local title="nightly-dotfiles: $1"
@@ -105,7 +112,7 @@ clear_alert() {
 cleanup() {
   cd "$DOTFILES" || return
   if [ -e "$WORKTREE" ]; then
-    jj workspace forget "$WORKTREE_NAME" 2>&1 | grep -v '^Hint:' || true
+    jj workspace forget "$WORKTREE_NAME" 2>&1 | drop_hints
     rm -rf "$WORKTREE"
   fi
   echo "=== $(date -Is) done ==="
@@ -113,7 +120,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "--- jj sync ---"
-if ! jj sync 2>&1 | grep -v '^Hint:'; then
+if ! jj sync 2>&1 | drop_hints; then
   alert "jj sync failed on the main checkout"
 fi
 
@@ -150,7 +157,7 @@ if ! XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" systemctl --user r
 fi
 
 echo "--- mise run stow ---"
-if ! mise run stow 2>&1 | grep -viE '^\s+(level|LINK|UNLINK|.* does not need|.* did not exist)' | tail -20; then
+if ! mise run stow 2>&1 | sed -E '/^\s+(level|LINK|UNLINK|.* does not need|.* did not exist)/Id' | tail -20; then
   echo "stow reported a failure (see above); continuing"
 fi
 
@@ -249,7 +256,7 @@ done
 
 echo "--- workspace ---"
 rm -rf "$WORKTREE"
-if ! jj workspace add "$WORKTREE" 2>&1 | grep -v '^Hint:'; then
+if ! jj workspace add "$WORKTREE" 2>&1 | drop_hints; then
   alert "could not create jj workspace"
   exit 1
 fi
@@ -263,7 +270,7 @@ cd "$WORKTREE" || { alert "jj workspace vanished after creation"; exit 1; }
 mise trust -y "$WORKTREE" || true
 
 # Before the architecture scan, so it reads the same tree the review edits.
-jj new 'trunk()' -m "ai: nightly dotfiles review" 2>&1 | grep -v '^Hint:'
+jj new 'trunk()' -m "ai: nightly dotfiles review" 2>&1 | drop_hints
 
 echo "--- architecture review ---"
 # /improve-codebase-architecture sets disable-model-invocation: true, so it must be
@@ -307,36 +314,6 @@ cat >"$REVIEW_SETTINGS" <<JSON
 }
 JSON
 REVIEW_INSTRUCTIONS=$(cat <<'PROMPT'
-If you change anything, end your final reply with a line reading exactly `PR NOTES:`. A
-separate pass writes the PR's summary from the diff; the script appends only these `##`
-sections from your notes, so write no files for them, and anything else there is dropped:
-  - `## Tested`: each `live` check you ran and what it printed.
-  - `## Not tested`: what you could not check, and the commands Brad runs to check it by
-    hand, with the output he should see.
-  - `## Not done`: a candidate you chose not to land tonight, and why. Ask Brad nothing
-    here: when it waits on his answer, name the question's title, which the PR links.
-  - `## Machine notes`: something wrong with this box rather than the repo (a missing shim,
-    a stale install), with the command that fixes it. Leave the box as you found it.
-  - `## Architecture`, when you implement an architecture candidate: one line naming it
-    and its rank, then its mermaid before/after from the review above, corrected to match
-    what you actually built.
-  - `## Migrating an existing machine`, described under restructuring below.
-  - `## Decisions`: each answered question you acted on, as its discussion URL and one line
-    on what you did.
-Leave out a section that does not apply.
-
-Asking Brad: when the best candidate hinges on a choice only Brad can make (keep or remove
-a feature, a UX trade-off, a convention), ask rather than choose. Put this block before
-`PR NOTES:`, or last if you changed nothing; the script posts it as a GitHub Discussion:
-
-    QUESTION: <one-line title naming the decision>
-    <the candidate in full as the architecture review gave it, diagram included, then the
-    options, what each costs, and the one you recommend>
-    END QUESTION
-
-Ask each such choice in its own block, never one already open below, and then pick other
-work that does not depend on the answers.
-
 Testing for real: `nightly-dotfiles.sh live <cmd> [args]` points the main checkout, which
 every stowed symlink on this box resolves into, at your working copy, runs the command, and
 points it back. Edited files go live; a new file goes live only inside a directory stow
@@ -440,6 +417,7 @@ review_reply=$({
   printf 'Shell startup benchmark measured with hyperfine just before this run:\n%s\n\n' "$BENCH_RESULTS"
   printf 'Architecture review from /improve-codebase-architecture (read-only pass just before this run):\n%s\n\n' "$ARCH_REVIEW"
   printf 'Open questions to Brad in GitHub Discussions, with his replies:\n%s\n\n' "${OPEN_QUESTIONS:-none}"
+  printf '%s\n\n' "$REPLY_FORMAT"
   printf '%s\n' "${REVIEW_INSTRUCTIONS//__SCRATCH__/$SCRATCH}"
 } | NIGHTLY_REVIEW=1 claude -p --permission-mode acceptEdits \
   --settings "$REVIEW_SETTINGS" --add-dir "$SCRATCH" \
@@ -447,8 +425,7 @@ review_reply=$({
 
 echo "$review_reply"
 # Only the named sections: the review tends to restate the summary the describe pass writes.
-pr_notes=$(printf '%s\n' "$review_reply" | sed -E '0,/^[*_]*PR NOTES:[*_]*$/d' |
-  awk '/^## /{ keep = /^## (Tested|Not tested|Not done|Machine notes|Architecture|Migrating an existing machine|Decisions)$/ } keep')
+pr_notes=$(printf '%s\n' "$review_reply" | reply_notes)
 
 echo "--- ask ---"
 asked=""
@@ -459,8 +436,7 @@ while IFS= read -r question_title; do
     echo "already open: $question_title"
     continue
   fi
-  question_body=$(printf '%s\n' "$review_reply" | awk -v n="$n" '
-    /^[*_]*QUESTION:/ { inside = (++seen == n); next } /^[*_]*END QUESTION[*_]*$/ { inside = 0 } inside')
+  question_body=$(printf '%s\n' "$review_reply" | reply_question_body "$n")
   url=$(gh api graphql --jq .data.createDiscussion.discussion.url \
     -f repo="$(printf '%s' "$questions_json" | jq -r .id)" \
     -f category="$(printf '%s' "$questions_json" | jq -r .discussionCategory.id)" \
@@ -471,11 +447,11 @@ while IFS= read -r question_title; do
       createDiscussion(input: {repositoryId: $repo, categoryId: $category, title: $title, body: $body}) { discussion { url } } }')
   echo "asked: ${url:-FAILED} $question_title"
   [ -n "$url" ] && asked+="- [$question_title]($url)"$'\n'
-done < <(printf '%s\n' "$review_reply" | sed -nE 's/^[*_]*QUESTION:[*_]* *//p')
+done < <(printf '%s\n' "$review_reply" | reply_question_titles)
 
 if [ -z "$(jj diff --no-pager -s)" ]; then
   echo "no changes proposed; abandoning empty commit"
-  jj abandon @ 2>&1 | grep -v '^Hint:'
+  jj abandon @ 2>&1 | drop_hints
   exit 0
 fi
 
@@ -504,11 +480,11 @@ summary=$(jj diff --no-pager --git | head -c 60000 | claude -p \
 if [ -z "$summary" ]; then
   summary="ai: nightly dotfiles review"
 fi
-jj describe -m "$summary" 2>&1 | grep -v '^Hint:'
+jj describe -m "$summary" 2>&1 | drop_hints
 
 echo "--- push ---"
-jj bookmark create "$BRANCH" -r @ 2>&1 | grep -v '^Hint:'
-if ! jj git push -b "$BRANCH" 2>&1 | grep -v '^Hint:'; then
+jj bookmark create "$BRANCH" -r @ 2>&1 | drop_hints
+if ! jj git push -b "$BRANCH" 2>&1 | drop_hints; then
   alert "jj git push failed for $BRANCH"
   exit 1
 fi
