@@ -1,316 +1,135 @@
 local project = require("utils.project")
+local js_fts = { "javascript", "javascriptreact", "typescript", "typescriptreact" }
+local ok_msg = "✓ ESLint --fix completed successfully!"
 
-local js_filetypes = { "javascript", "javascriptreact", "typescript", "typescriptreact" }
+local function use_biome(dir)
+  return project.find_biome_config(dir) ~= nil or not project.has_tool_config(dir, "eslint", "eslintConfig")
+end
 
-local eslint_config_files = {
-  ".eslintrc",
-  ".eslintrc.js",
-  ".eslintrc.cjs",
-  ".eslintrc.mjs",
-  ".eslintrc.json",
-  ".eslintrc.yaml",
-  ".eslintrc.yml",
-  "eslint.config.js",
-  "eslint.config.cjs",
-  "eslint.config.mjs",
-  "eslint.config.ts",
-  "eslint.config.cts",
-  "eslint.config.mts",
-}
+local function run_eslint(extra_args, on_done)
+  if use_biome(project.current_dirname()) then
+    return vim.notify("Biome project; use Biome instead.", vim.log.levels.INFO)
+  end
+  local frames = vim.split("⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏", " ")
+  local idx, nid, timer = 1, nil, vim.uv.new_timer()
+  local function show(msg, lvl, timeout)
+    nid = vim.notify(msg, lvl or vim.log.levels.INFO, { timeout = timeout, replace = nid })
+  end
+  local function finish(msg, lvl, timeout)
+    if timer and not timer:is_closing() then
+      timer:stop()
+      timer:close()
+    end
+    show(msg, lvl, timeout or 3000)
+  end
+  show("⠋ Running eslint --fix...", nil, false)
+  if timer then
+    timer:start(
+      100,
+      100,
+      vim.schedule_wrap(function()
+        idx = (idx % #frames) + 1
+        show(frames[idx] .. " Running eslint --fix...", nil, false)
+      end)
+    )
+  end
+  local cmd = vim.list_extend({ "eslint", "--fix", "./src", "--ext", "js,jsx,ts,tsx" }, extra_args)
+  if
+    not pcall(
+      vim.system,
+      cmd,
+      { text = true },
+      vim.schedule_wrap(function(res)
+        on_done(res, finish)
+      end)
+    )
+  then
+    finish("✗ Failed to start ESLint job", vim.log.levels.ERROR)
+  end
+end
 
-local function find_eslint_config(dirname)
-  return project.find_config(dirname, eslint_config_files, "eslintConfig")
+local function eslint_fix()
+  run_eslint({}, function(res, finish)
+    local out = (res.stdout or "") .. (res.stderr or "")
+    local any = out:match("%S") ~= nil
+    finish(any and ("✓ ESLint --fix completed with output:\n" .. out) or ok_msg, nil, any and 5000 or 3000)
+  end)
+end
+
+local function eslint_fix_trouble()
+  local ok, trouble = pcall(require, "trouble")
+  if not ok then
+    return vim.notify("Trouble plugin not available", vim.log.levels.ERROR)
+  end
+  run_eslint({ "--format", "json" }, function(res, finish)
+    if (res.stderr or ""):match("%S") then
+      vim.notify("ESLint warnings:\n" .. res.stderr, vim.log.levels.WARN, { timeout = 5000 })
+    end
+    local out = res.stdout or ""
+    if not out:match("%S") then
+      trouble.close()
+      return finish(ok_msg .. " No issues found.")
+    end
+    local start = out:find("%[")
+    local decoded, results = pcall(vim.json.decode, start and out:sub(start) or out)
+    if not decoded then
+      finish("✗ Could not parse ESLint JSON output", vim.log.levels.ERROR)
+      return vim.notify("Raw output:\n" .. out, vim.log.levels.ERROR)
+    end
+    local items = {}
+    for _, f in ipairs(results) do
+      for _, m in ipairs(f.messages or {}) do
+        items[#items + 1] = {
+          filename = f.filePath,
+          lnum = m.line or 1,
+          col = m.column or 1,
+          text = m.message,
+          type = m.severity == 2 and "E" or "W",
+          nr = m.ruleId and ("[" .. m.ruleId .. "]") or nil,
+        }
+      end
+    end
+    trouble.close()
+    vim.fn.setqflist(items, "r")
+    if #items > 0 then
+      trouble.open("qflist")
+    end
+    finish(
+      #items > 0 and ("✓ ESLint --fix completed. %d issues found."):format(#items) or (ok_msg .. " No issues found.")
+    )
+  end)
+end
+
+local function biome_cond(want)
+  return function(ctx)
+    return use_biome(ctx.dirname) == want
+  end
 end
 
 return {
-  {
-    "mfussenegger/nvim-lint",
-    optional = true,
-    event = "LazyFile",
-    opts = function()
-      return {
-        events = { "BufWritePost", "BufReadPost", "InsertLeave" },
-        linters_by_ft = {
-          typescript = { "biomejs", "eslint_d" },
-          typescriptreact = { "biomejs", "eslint_d" },
-          javascript = { "biomejs", "eslint_d" },
-          javascriptreact = { "biomejs", "eslint_d" },
-          markdown = { "markdownlint-cli2" },
-          yaml = {},
-        },
-        linters = {
-          biomejs = {
-            -- biome.json present, or no eslint config (biome is the default)
-            condition = function(ctx)
-              return project.find_biome_config(ctx.dirname) ~= nil or find_eslint_config(ctx.dirname) == nil
-            end,
-          },
-          eslint_d = {
-            -- eslint config present and no biome.json (biome wins when both exist)
-            condition = function(ctx)
-              return find_eslint_config(ctx.dirname) ~= nil and project.find_biome_config(ctx.dirname) == nil
-            end,
-          },
-          ["markdownlint-cli2"] = {
-            args = { "-", "--config", function() return project.find_markdownlint_config(project.current_dirname()) end },
-          },
-        },
-      }
-    end,
-    keys = {
-      {
-        "<leader>cl",
-        function()
-          require("lint").try_lint()
-        end,
-        mode = { "n", "v" },
-        desc = "Lint current file",
-      },
-    },
-  },
-
-  {
-    "local/eslint-fix",
-    dir = vim.fn.stdpath("config"),
-    ft = js_filetypes,
-    config = function()
-      local function skip_eslint_for_biome()
-        local dirname = project.current_dirname()
-        local has_biome = project.find_biome_config(dirname) ~= nil
-        local has_eslint = find_eslint_config(dirname) ~= nil
-        if has_biome or not has_eslint then
-          vim.notify("Biome project; use Biome instead.", vim.log.levels.INFO)
-          return true
-        end
-        return false
-      end
-
-      local function eslint_fix_trouble()
-        if skip_eslint_for_biome() then
-          return
-        end
-
-        local trouble_ok, trouble = pcall(require, "trouble")
-        if not trouble_ok then
-          vim.notify("Trouble plugin not available", vim.log.levels.ERROR)
-          return
-        end
-
-        local spinner_frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
-        local spinner_index = 1
-        local spinner_timer = nil
-        local notification_id = nil
-
-        local function start_spinner()
-          notification_id = vim.notify("⠋ Running eslint --fix...", vim.log.levels.INFO, {
-            timeout = false,
-            replace = notification_id,
-          })
-
-          spinner_timer = vim.loop.new_timer()
-          spinner_timer:start(
-            100,
-            100,
-            vim.schedule_wrap(function()
-              spinner_index = (spinner_index % #spinner_frames) + 1
-              notification_id =
-                vim.notify(spinner_frames[spinner_index] .. " Running eslint --fix...", vim.log.levels.INFO, {
-                  timeout = false,
-                  replace = notification_id,
-                })
-            end)
-          )
-        end
-
-        local function stop_spinner(message, level)
-          if spinner_timer then
-            spinner_timer:stop()
-            spinner_timer:close()
-            spinner_timer = nil
-          end
-
-          vim.notify(message, level or vim.log.levels.INFO, {
-            timeout = 3000,
-            replace = notification_id,
-          })
-        end
-
-        start_spinner()
-
-        local stdout_data = {}
-        local stderr_data = {}
-
-        local job_id = vim.fn.jobstart({
-          "eslint",
-          "--fix",
-          "./src",
-          "--ext",
-          "js,jsx,ts,tsx",
-          "--format",
-          "json",
-        }, {
-          stdout_buffered = true,
-          stderr_buffered = true,
-          on_stdout = function(_, data)
-            if data then
-              vim.list_extend(stdout_data, data)
-            end
-          end,
-          on_stderr = function(_, data)
-            if data then
-              vim.list_extend(stderr_data, data)
-            end
-          end,
-          on_exit = function(_, exit_code)
-            vim.schedule(function()
-              local stdout_result = table.concat(stdout_data, "\n")
-              local stderr_result = table.concat(stderr_data, "\n")
-
-              if stderr_result and stderr_result:match("%S") then
-                vim.notify("ESLint warnings:\n" .. stderr_result, vim.log.levels.WARN, { timeout = 5000 })
-              end
-
-              if not stdout_result or stdout_result:match("^%s*$") then
-                stop_spinner("✓ ESLint --fix completed successfully! No issues found.")
-                trouble.close()
-                return
-              end
-
-              local json_start = stdout_result:find("%[")
-              if json_start then
-                stdout_result = stdout_result:sub(json_start)
-              end
-
-              local ok, eslint_output = pcall(vim.json.decode, stdout_result)
-
-              if not ok then
-                stop_spinner("✗ Could not parse ESLint JSON output", vim.log.levels.ERROR)
-                vim.notify("Raw output:\n" .. stdout_result, vim.log.levels.ERROR)
-                return
-              end
-
-              local qf_items = {}
-
-              for _, file_result in ipairs(eslint_output) do
-                local filepath = file_result.filePath
-
-                for _, message in ipairs(file_result.messages or {}) do
-                  table.insert(qf_items, {
-                    filename = filepath,
-                    lnum = message.line or 1,
-                    col = message.column or 1,
-                    text = message.message,
-                    type = message.severity == 2 and "E" or "W",
-                    nr = message.ruleId and string.format("[%s]", message.ruleId) or nil,
-                  })
-                end
-              end
-
-              trouble.close()
-              vim.fn.setqflist(qf_items, "r")
-
-              if #qf_items > 0 then
-                trouble.open("qflist")
-                stop_spinner(string.format("✓ ESLint --fix completed. %d issues found.", #qf_items))
-              else
-                stop_spinner("✓ ESLint --fix completed successfully! No issues found.")
-              end
-            end)
-          end,
-        })
-
-        if job_id <= 0 then
-          stop_spinner("✗ Failed to start ESLint job", vim.log.levels.ERROR)
-        end
-      end
-
-      vim.api.nvim_create_user_command("EslintFix", function()
-        if skip_eslint_for_biome() then
-          return
-        end
-
-        local spinner_frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
-        local spinner_index = 1
-        local spinner_timer = nil
-        local notification_id = nil
-
-        notification_id = vim.notify("⠋ Running eslint --fix...", vim.log.levels.INFO, {
-          timeout = false,
-          replace = notification_id,
-        })
-
-        spinner_timer = vim.loop.new_timer()
-        spinner_timer:start(
-          100,
-          100,
-          vim.schedule_wrap(function()
-            spinner_index = (spinner_index % #spinner_frames) + 1
-            notification_id =
-              vim.notify(spinner_frames[spinner_index] .. " Running eslint --fix...", vim.log.levels.INFO, {
-                timeout = false,
-                replace = notification_id,
-              })
-          end)
-        )
-
-        local output_data = {}
-
-        vim.fn.jobstart({
-          "eslint",
-          "--fix",
-          "./src",
-          "--ext",
-          "js,jsx,ts,tsx",
-        }, {
-          stdout_buffered = true,
-          stderr_buffered = true,
-          on_stdout = function(_, data)
-            if data then
-              vim.list_extend(output_data, data)
-            end
-          end,
-          on_stderr = function(_, data)
-            if data then
-              vim.list_extend(output_data, data)
-            end
-          end,
-          on_exit = function(_, exit_code)
-            vim.schedule(function()
-              if spinner_timer then
-                spinner_timer:stop()
-                spinner_timer:close()
-              end
-
-              local result = table.concat(output_data, "\n")
-
-              if result and result:match("%S") then
-                vim.notify("✓ ESLint --fix completed with output:\n" .. result, vim.log.levels.INFO, {
-                  timeout = 5000,
-                  replace = notification_id,
-                })
-              else
-                vim.notify("✓ ESLint --fix completed successfully!", vim.log.levels.INFO, {
-                  timeout = 3000,
-                  replace = notification_id,
-                })
-              end
-            end)
-          end,
-        })
-      end, {
-        desc = "Run eslint --fix",
-      })
-
-      vim.api.nvim_create_user_command("EslintFixTrouble", eslint_fix_trouble, {
-        desc = "Run eslint --fix and show remaining errors in Trouble",
-      })
-    end,
-    keys = {
-      {
-        "<leader>cL",
-        "<cmd>EslintFixTrouble<cr>",
-        desc = "Lint entire codebase",
-      },
-    },
+  "mfussenegger/nvim-lint",
+  optional = true,
+  init = function()
+    vim.api.nvim_create_user_command("EslintFix", eslint_fix, { desc = "Run eslint --fix" })
+    vim.api.nvim_create_user_command("EslintFixTrouble", eslint_fix_trouble, { desc = "Run eslint --fix in Trouble" })
+  end,
+  opts = function(_, opts)
+    opts.linters_by_ft = opts.linters_by_ft or {}
+    for _, ft in ipairs(js_fts) do
+      opts.linters_by_ft[ft] = { "biomejs", "eslint_d" }
+    end
+    opts.linters_by_ft.yaml = {}
+    local md_cfg = function()
+      return project.find_markdownlint_config(project.current_dirname())
+    end
+    opts.linters = vim.tbl_deep_extend("force", opts.linters or {}, {
+      biomejs = { condition = biome_cond(true) },
+      eslint_d = { condition = biome_cond(false) },
+      ["markdownlint-cli2"] = { args = { "-", "--config", md_cfg } },
+    })
+  end,
+  keys = {
+    { "<leader>cl", "<cmd>lua require('lint').try_lint()<cr>", mode = { "n", "v" }, desc = "Lint current file" },
+    { "<leader>cL", eslint_fix_trouble, ft = js_fts, desc = "Lint entire codebase" },
   },
 }

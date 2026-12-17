@@ -1,47 +1,37 @@
+local function syntax_hl(c, str_fg, italic)
+  local fn = vim.tbl_extend("force", { fg = c.blue }, italic)
+  return {
+    ["@function"] = fn,
+    ["@function.call"] = fn,
+    ["@lsp.mod.declaration"] = fn,
+    ["@variable.builtin"] = vim.tbl_extend("force", { fg = c.teal }, italic),
+    ["@variable.member"] = vim.tbl_extend("force", { fg = c.yellow }, italic),
+    String = { fg = str_fg },
+  }
+end
+
 return {
   {
     "catppuccin/nvim",
-    name = "catppuccin",
-    priority = 1000,
     opts = {
       flavour = "mocha",
       transparent_background = true,
-      custom_highlights = function(colors)
-        return {
-          ["@function"] = { fg = colors.blue, style = { "italic" } },
-          ["@function.call"] = { fg = colors.blue, style = { "italic" } },
-          ["@lsp.mod.declaration"] = { fg = colors.blue, style = { "italic" } },
-          ["@variable.builtin"] = { fg = colors.teal, style = { "italic" } },
-          ["@variable.member"] = { fg = colors.yellow, style = { "italic" } },
-          String = { fg = colors.flamingo },
-        }
+      custom_highlights = function(c)
+        return syntax_hl(c, c.flamingo, { style = { "italic" } })
       end,
     },
   },
-
   {
     "tokyonight.nvim",
-    priority = 1000,
     opts = {
       style = "storm",
-      cache = true,
       transparent = true,
       on_highlights = function(hl, c)
-        hl["@function"] = { fg = c.blue, italic = true }
-        hl["@function.call"] = { fg = c.blue, italic = true }
-        hl["@lsp.mod.declaration"] = { fg = c.blue, italic = true }
-        hl["@variable.builtin"] = { fg = c.teal, italic = true }
-        hl["@variable.member"] = { fg = c.yellow, italic = true }
-        hl.String = { fg = c.blue1 }
+        for k, v in pairs(syntax_hl(c, c.blue1, { italic = true })) do
+          hl[k] = v
+        end
       end,
     },
   },
-
-  -- Configure LazyVim to use catppuccin
-  {
-    "LazyVim/LazyVim",
-    opts = {
-      colorscheme = "catppuccin-nvim",
-    },
-  },
+  { "LazyVim/LazyVim", opts = { colorscheme = "catppuccin-nvim" } },
 }
