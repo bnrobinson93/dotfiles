@@ -23,7 +23,7 @@ jobs:
         # Shebang-sniff so non-bash files in dot-local/bin (python, etc.) are skipped.
         # Severity=error only: keep signal high, avoid style-nit coupling to every script edit.
         run: |
-          mapfile -t files < <(awk 'FNR==1 && /^#!.*(bash|\/sh)/ { print FILENAME }' ./*.sh dot-local/bin/* setup/*.sh setup/*/*.sh 2>/dev/null | sort -u)
+          mapfile -t files < <(awk 'FNR==1 && /^#!.*(bash|\/sh)/ { print FILENAME }' ./*.sh dot-local/bin/* setup/*.sh setup/*/*.sh ai/dot-pi/scripts/* 2>/dev/null | sort -u)
           printf 'checking: %s\n' "${files[@]}"
           shellcheck -S error "${files[@]}"
 
@@ -41,8 +41,10 @@ jobs:
       - name: Agent workflow guard tests
         run: node --test ai/shared/workflow-guards.test.mjs
 
-      - name: Nightly reply parser tests
-        run: bash setup/nightly/reply.test.sh
+      - name: Nightly review tests
+        run: |
+          bash setup/nightly/reply.test.sh
+          bash setup/nightly/questions.test.sh
 
       - name: Stow ignores do not reach the ai/ payload
         # stow reads .stowrc from the cwd, so the ignore list written for `stow .` also
