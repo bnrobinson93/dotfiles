@@ -80,6 +80,7 @@ cd "$DOTFILES" || exit 1
 
 # WARN: source before `jj sync`, or the running script meets a newer version's functions.
 source "$DOTFILES/setup/nightly/reply.sh" || exit 1
+source "$DOTFILES/setup/nightly/questions.sh" || exit 1
 
 # WARN: not `grep -v`, which exits 1 when it filters every line; under pipefail that reads
 # as the command itself failing.
@@ -193,47 +194,14 @@ else
 fi
 
 echo "--- questions ---"
-# The review asks Brad in Discussions when a candidate needs his decision; open threads and
-# his replies go into its prompt. The script posts as Brad too, so its own comments start
-# with NIGHTLY_MARK and never read as answers. Brad may answer with "Close with comment",
-# so a closed thread stays a question until the review marks it acted on.
-QUESTION_CATEGORY="q-a"
-NIGHTLY_MARK="🤖 nightly:"
-fetch_questions() {
-  gh api graphql -f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" -f slug="$QUESTION_CATEGORY" -f query='
-    query($owner: String!, $name: String!, $slug: String!) {
-      repository(owner: $owner, name: $name) {
-        id
-        discussionCategory(slug: $slug) { id }
-        discussions(first: 50, orderBy: {field: CREATED_AT, direction: DESC}) {
-          nodes { id title body url closed category { slug } comments(first: 50) { nodes { body } } }
-        }
-      }
-    }' 2>/dev/null |
-    jq --arg slug "$QUESTION_CATEGORY" --arg mark "$NIGHTLY_MARK" '.data.repository | .discussions =
-      [.discussions.nodes[] | select(.category.slug == $slug)
-        | .replies = [.comments.nodes[].body | select(startswith($mark) | not)]
-        | select((.closed | not) or all(.comments.nodes[]; .body | startswith($mark) | not))]'
-}
-
-# A thread the review acted on carries a marked comment linking the PR; close it once that merged.
-fetch_questions | jq -r --arg mark "$NIGHTLY_MARK" '.discussions[] | select(.closed | not)
-  | [.id, ([.comments.nodes[].body | select(startswith($mark))
-            | capture("(?<u>https://github\\.com/[^ )]+/pull/[0-9]+)").u] | last // empty)] | @tsv' |
-  while IFS=$'\t' read -r id pr_url; do
-    [ -n "$pr_url" ] && [ "$(gh pr view "$pr_url" --json state --jq .state 2>/dev/null)" = MERGED ] || continue
-    gh api graphql -f id="$id" --jq '"closed question: " + .data.closeDiscussion.discussion.url' -f query='
-      mutation($id: ID!) { closeDiscussion(input: {discussionId: $id, reason: RESOLVED}) { discussion { url } } }'
-  done
-
-questions_json=$(fetch_questions)
-# A thread Brad closed without replying is declined: it stays in questions_json so it is not
-# asked again, but it is not a question for the review.
-OPEN_QUESTIONS=$(printf '%s' "$questions_json" | jq -r '.discussions[]
-  | select((.closed | not) or (.replies | length > 0))
-  | "### \(.title)\(if .closed then " (closed by Brad with his answer)" else "" end)\n\(.url)\n\n\(.body)\n\nBrad'\''s replies:\n"
-    + ([.replies[] | "- " + .] | if length == 0 then "none yet" else join("\n") end) + "\n"')
-echo "${OPEN_QUESTIONS:-none open}" | grep '^### ' || true
+questions_alert="could not read the question threads in GitHub Discussions"
+if questions_load; then
+  clear_alert "$questions_alert"
+else
+  alert "$questions_alert"
+fi
+OPEN_QUESTIONS=$(questions_for_review)
+grep '^### ' <<<"$OPEN_QUESTIONS" || echo "$OPEN_QUESTIONS"
 
 open_pr=$(gh pr list --state open --json number,headRefName \
   --jq '[.[] | select(.headRefName | startswith("ai/nightly-"))] | first | .number' 2>/dev/null)
@@ -416,7 +384,7 @@ review_reply=$({
     'You are doing an unattended nightly review of this dotfiles repository. Follow AGENTS.md. The working copy is a fresh commit on top of trunk; make your changes directly in the tree.'
   printf 'Shell startup benchmark measured with hyperfine just before this run:\n%s\n\n' "$BENCH_RESULTS"
   printf 'Architecture review from /improve-codebase-architecture (read-only pass just before this run):\n%s\n\n' "$ARCH_REVIEW"
-  printf 'Open questions to Brad in GitHub Discussions, with his replies:\n%s\n\n' "${OPEN_QUESTIONS:-none}"
+  printf 'Open questions to Brad in GitHub Discussions, with his replies:\n%s\n\n' "$OPEN_QUESTIONS"
   printf '%s\n\n' "$REPLY_FORMAT"
   printf '%s\n' "${REVIEW_INSTRUCTIONS//__SCRATCH__/$SCRATCH}"
 } | NIGHTLY_REVIEW=1 claude -p --permission-mode acceptEdits \
@@ -428,26 +396,7 @@ echo "$review_reply"
 pr_notes=$(printf '%s\n' "$review_reply" | reply_notes)
 
 echo "--- ask ---"
-asked=""
-n=0
-while IFS= read -r question_title; do
-  n=$((n + 1))
-  if printf '%s' "$questions_json" | jq -e --arg t "$question_title" 'any(.discussions[]; .title == $t)' >/dev/null; then
-    echo "already open: $question_title"
-    continue
-  fi
-  question_body=$(printf '%s\n' "$review_reply" | reply_question_body "$n")
-  url=$(gh api graphql --jq .data.createDiscussion.discussion.url \
-    -f repo="$(printf '%s' "$questions_json" | jq -r .id)" \
-    -f category="$(printf '%s' "$questions_json" | jq -r .discussionCategory.id)" \
-    -f title="$question_title" \
-    -f body="$(printf '%s\n\n---\nAsked by nightly-dotfiles.sh on %s. Reply here: the next run reads every comment that does not start with `%s`.\n' \
-      "$question_body" "$(hostname)" "$NIGHTLY_MARK")" \
-    -f query='mutation($repo: ID!, $category: ID!, $title: String!, $body: String!) {
-      createDiscussion(input: {repositoryId: $repo, categoryId: $category, title: $title, body: $body}) { discussion { url } } }')
-  echo "asked: ${url:-FAILED} $question_title"
-  [ -n "$url" ] && asked+="- [$question_title]($url)"$'\n'
-done < <(printf '%s\n' "$review_reply" | reply_question_titles)
+asked=$(questions_ask <<<"$review_reply")
 
 if [ -z "$(jj diff --no-pager -s)" ]; then
   echo "no changes proposed; abandoning empty commit"
@@ -502,12 +451,4 @@ pr_out=$(gh pr create --head "$BRANCH" --base main \
 echo "$pr_out"
 pr_url=$(printf '%s\n' "$pr_out" | grep -oE 'https://github\.com/[^ ]+/pull/[0-9]+' | tail -1)
 
-# Links each answered question to the PR; the next run after it merges closes the thread.
-[ -n "$pr_url" ] && printf '%s\n' "$pr_notes" | grep -oE "https://github\.com/$GH_REPO/discussions/[0-9]+" | sort -u |
-  while read -r url; do
-    id=$(printf '%s' "$questions_json" | jq -r --arg u "$url" '.discussions[] | select(.url == $u) | .id')
-    [ -n "$id" ] || continue
-    gh api graphql -f id="$id" -f body="$NIGHTLY_MARK acted on in $pr_url; this closes once it merges." \
-      --jq '"linked: " + .data.addDiscussionComment.comment.url' -f query='
-      mutation($id: ID!, $body: String!) { addDiscussionComment(input: {discussionId: $id, body: $body}) { comment { url } } }'
-  done
+[ -z "$pr_url" ] || questions_link "$pr_url" <<<"$pr_notes"

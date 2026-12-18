@@ -51,6 +51,11 @@ reply_notes() {
     END { printf "%s", notes }'
 }
 
+# reply_section HEADING
+reply_section() {
+  awk -v heading="$1" '/^## / { keep = ($0 == heading); next } keep'
+}
+
 reply_question_titles() {
   sed -nE 's/^ *[*_]*QUESTION:[*_]* *//p'
 }
