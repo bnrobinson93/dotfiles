@@ -1,61 +1,29 @@
 return {
-  { "nvim-treesitter/nvim-treesitter-context", opts = {
-    multiline_threshold = 3,
-  } },
-
-  {
-    "neovim/nvim-lspconfig",
-    opts = {
-      inlay_hints = {
-        enabled = false,
-      },
-    },
-  },
-
-  -- Configure noice to use traditional command line
+  { "nvim-treesitter/nvim-treesitter-context", opts = { multiline_threshold = 3 } },
   {
     "folke/noice.nvim",
     opts = {
-      cmdline = {
-        enabled = true,
-        view = "cmdline_popup", -- Use traditional: cmdline
-      },
-      messages = {
-        enabled = false,
-      },
-      presets = {
-        inc_rename = true,
-        lsp_doc_border = true,
-        command_palette = false,
-        bottom_search = false,
-      },
+      messages = { enabled = false },
+      presets = { lsp_doc_border = true, command_palette = false, bottom_search = false },
     },
   },
-
   {
     "folke/snacks.nvim",
     opts = function(_, opts)
       opts.image = {
         enabled = true,
-        doc = { enabled = true, inline = true },
         resolve = function(path, src)
-          if require("obsidian.api").path_is_note(path) then
-            return require("obsidian.api").resolve_image_path(src)
-          end
+          local api = require("obsidian.api")
+          return api.path_is_note(path) and api.resolve_image_path(src) or nil
         end,
       }
-
-      opts.picker.win.input.delay = 100 -- debounce search
+      opts.picker.win.input.delay = 100
       opts.picker.matcher = { frecency = true, cwd_bonus = true }
-
       opts.scroll = { enabled = false }
-
-      -- Treat JJSigns* the same as GitSigns* so they render in the right-side
-      -- git slot of the statuscolumn, not the left-side general sign slot.
-      opts.statuscolumn = opts.statuscolumn or {}
-      opts.statuscolumn.git = opts.statuscolumn.git or {}
-      opts.statuscolumn.git.patterns = { "GitSign", "MiniDiffSign", "JJSign" }
-
+      -- Render JJSigns* in the right-side git statuscolumn slot alongside GitSigns*.
+      opts.statuscolumn = vim.tbl_deep_extend("force", opts.statuscolumn or {}, {
+        git = { patterns = { "GitSign", "MiniDiffSign", "JJSign" } },
+      })
       table.insert(opts.dashboard.preset.keys, 3, {
         icon = "󰃭 ",
         key = "o",
@@ -65,12 +33,7 @@ return {
           vim.cmd("Obsidian today")
         end,
       })
-
       return opts
     end,
   },
-
-  { "smjonas/inc-rename.nvim", opts = {
-    input_buffer_type = "noice",
-  } },
 }
