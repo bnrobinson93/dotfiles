@@ -24,17 +24,7 @@ function __ghpr_parse_args --no-scope-shadowing
 end
 
 function __ghpr_detect_vcs --no-scope-shadowing
-    if set -q GIT_DIR
-        if type -q git; and git rev-parse --git-dir >/dev/null 2>&1
-            set is_jj false
-            echo "✓ Git repository detected from GIT_DIR"
-            return 0
-        end
-
-        echo "Error: GIT_DIR does not point to a git repository"
-        return 1
-    end
-
+    # JJ first: in agent workspaces the shell hook points GIT_DIR at the main checkout.
     if type -q jj; and jj workspace root >/dev/null 2>&1
         set is_jj true
         echo "✓ Jujutsu repository detected"
