@@ -86,7 +86,7 @@ inline_height = 11
 
 ## Invert the UI - put the search bar at the top , Default to `false`
 # Newest result sits next to the search bar, so this puts it at the top.
-invert = true
+# invert = true
 
 ## enable or disable showing a preview of the selected command
 ## useful when the command is longer than the terminal width and is cut off
@@ -290,4 +290,11 @@ name = "fish"
 ## The list of enabled filter modes, in order of priority.
 ## The "workspace" mode is skipped when not in a workspace or workspaces = false.
 ## Default filter mode can be overridden with the filter_mode setting.
-filters = [ "workspace", "global", "host", "session", "session-preload", "directory" ]
+filters = [
+  "workspace",
+  "global",
+  "host",
+  "session",
+  "session-preload",
+  "directory",
+]
