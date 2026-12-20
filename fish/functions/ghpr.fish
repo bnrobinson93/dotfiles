@@ -65,7 +65,7 @@ function __ghpr_resolve_range --no-scope-shadowing
 
             set current_branch $revision_bookmarks[1]
         else
-            set current_branch (jj log -r 'closest_bookmark(@)' -T 'bookmarks.join(" ")' --no-graph 2>/dev/null | string trim | awk '{print $1}' | string replace -r '\*$' '')
+            set current_branch (jj log -r 'closest_bookmark(@)' -T 'local_bookmarks.map(|b| b.name() ++ "\n").join("")' --no-graph 2>/dev/null | head -n1)
         end
     else
         if test -n "$target_revision"
@@ -88,15 +88,15 @@ function __ghpr_resolve_range --no-scope-shadowing
         set base_branch $custom_base
         set ancestor_ref $custom_base
     else if test "$is_jj" = true
-        set base_branch (jj log -r 'trunk()' -T 'bookmarks.join(" ")' --no-graph 2>/dev/null | string trim | string replace -r '@.*$' '' | head -n1)
+        # A clone sets trunk() to `<default branch>@origin`; unset, jj looks for these three names.
+        set base_branch (jj config get 'revset-aliases."trunk()"' 2>/dev/null | string match -rg '^"?([\w./-]+)"?(?:@\S+)?$')
+        test -n "$base_branch"; or set base_branch (jj log -r 'trunk()' -T 'bookmarks.map(|b| b.name()).join("\n")' --no-graph 2>/dev/null | string match -r '^(?:main|master|trunk)$' | head -n1)
         test -n "$base_branch"; or set base_branch main
 
-        set -l parent_bookmark (jj log -r "ancestors($current_branch) & bookmarks() & ~$current_branch" \
-            -T 'bookmarks.join(",")' --no-graph --limit 1 2>/dev/null | \
-            string replace -r '\*' '' | string trim | string split ',' | head -n1)
-        set -l trunk_bookmark (jj log -r 'trunk()' -T 'bookmarks.join(",")' --no-graph 2>/dev/null | string trim)
+        set -l parent_bookmark (jj log -r "closest_bookmark($current_branch-)" \
+            -T 'local_bookmarks.map(|b| b.name()).join("\n")' --no-graph --limit 1 2>/dev/null | head -n1)
 
-        if test -n "$parent_bookmark" -a "$parent_bookmark" != "$trunk_bookmark"
+        if test -n "$parent_bookmark"
             set base_branch $parent_bookmark
             set ancestor_ref $parent_bookmark
             echo "✓ Stacked PR: ancestor '$parent_bookmark'"

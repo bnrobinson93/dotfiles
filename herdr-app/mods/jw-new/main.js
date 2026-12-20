@@ -26,7 +26,7 @@ export default class JwNew extends View {
     cx.spawn(async (cx) => {
       if (!cwd) { this.bookmarkLoading = false; return cx.notify(); }
       const current = await exec("jj", [
-        "log", "-r", "heads(::@ & bookmarks() & ~::trunk())", "--no-graph",
+        "log", "-r", "closest_bookmark(@)", "--no-graph",
         "-T", 'local_bookmarks.map(|b| b.name()).join("\\n")',
       ], { cwd }).catch(() => ({ code: 1, stdout: "" }));
       if (current.code === 0) this.bookmark = current.stdout.trim().split("\n").find(Boolean) || "";

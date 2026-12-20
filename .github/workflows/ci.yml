@@ -86,6 +86,9 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
 
+      - name: ghpr picks the right head and base
+        run: fish --no-config setup/ghpr.test.fish
+
       - name: Stow did not fold app state into the repo
         run: |
           for dir in herdr-app/mods/*/ herdr/plugins/config/*/; do
