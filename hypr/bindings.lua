@@ -222,3 +222,98 @@ o.bind("MOD3 + 0", "Full screen", hl.dsp.window.fullscreen({ mode = "fullscreen"
 o.bind("MOD3 + 1", "Restore window size", restore_window)
 o.bind("MOD3 + 5", "Float window at half screen", size_window(0.5))
 o.bind("MOD3 + 9", "Float window at 85% screen", size_window(0.85))
+
+local MAX_FLOAT_SHARE = 0.85
+local TITLEBAR_HEIGHT = 30
+local SCALE_STEP = 100
+
+local function usable_area(monitor)
+	local width, height = monitor.width / monitor.scale, monitor.height / monitor.scale
+	if (monitor.transform or 0) % 2 == 1 then
+		width, height = height, width
+	end
+	local reserved = monitor.reserved or {}
+	local top, left = reserved.top or 0, reserved.left or 0
+	return {
+		x = (monitor.x or 0) + left,
+		y = (monitor.y or 0) + top,
+		width = width - left - (reserved.right or 0),
+		height = height - top - (reserved.bottom or 0),
+	}
+end
+
+local function set_geometry(window, x, y, width, height)
+	hl.dispatch(hl.dsp.window.resize({
+		x = math.floor(width),
+		y = math.floor(height),
+		relative = false,
+		window = window,
+	}))
+	hl.dispatch(hl.dsp.window.move({ x = math.floor(x), y = math.floor(y), relative = false, window = window }))
+end
+
+local function toggle_floating(window)
+	if not window then
+		return
+	end
+	local was_floating = window.floating
+	hl.dispatch(hl.dsp.window.float({ action = "toggle", window = window }))
+	if was_floating or not window.monitor or (window.fullscreen or 0) ~= 0 then
+		return
+	end
+
+	local area = usable_area(window.monitor)
+	local width = math.min(window.size.x, area.width * MAX_FLOAT_SHARE)
+	local height = math.min(window.size.y, area.height * MAX_FLOAT_SHARE)
+	if width == window.size.x and height == window.size.y then
+		return
+	end
+	set_geometry(
+		window,
+		area.x + (area.width - width) / 2,
+		area.y + (area.height - height + TITLEBAR_HEIGHT) / 2,
+		width,
+		height
+	)
+end
+
+local function scale_window(window, step)
+	if not window then
+		return
+	end
+	if not window.floating then
+		hl.dispatch(hl.dsp.window.resize({ x = step, y = 0, relative = true, window = window }))
+		return
+	end
+	if not window.monitor or (window.fullscreen or 0) ~= 0 then
+		return
+	end
+
+	local area = usable_area(window.monitor)
+	local old_width, old_height = window.size.x, window.size.y
+	local factor = (old_width + step) / old_width
+	if step > 0 then
+		factor = math.max(1, math.min(factor, area.width / old_width, (area.height - TITLEBAR_HEIGHT) / old_height))
+	else
+		factor = math.min(1, math.max(factor, 200 / old_width, 150 / old_height))
+	end
+	local width, height = old_width * factor, old_height * factor
+	-- The titlebar sits above window.at.y; any higher and the bar covers it.
+	set_geometry(
+		window,
+		window.at.x + (old_width - width) / 2,
+		math.max(area.y + TITLEBAR_HEIGHT, window.at.y + (old_height - height) / 2),
+		width,
+		height
+	)
+end
+
+o.rebind("SUPER + T", "Toggle window floating/tiling", function()
+	toggle_floating(hl.get_active_window())
+end) -- was: plain float toggle, at whatever size the window had
+o.rebind("SUPER + code:20", "Shrink window", function()
+	scale_window(hl.get_active_window(), -SCALE_STEP)
+end) -- was: width only
+o.rebind("SUPER + code:21", "Grow window", function()
+	scale_window(hl.get_active_window(), SCALE_STEP)
+end) -- was: width only
