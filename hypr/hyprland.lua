@@ -51,3 +51,7 @@ o.window("^chrome-messages\\.google\\.com__.*$", { workspace = "special:scratchp
 -- Omarchy floats, centers, and sizes anything tagged floating-window; only the
 -- size differs from preference. Applied here so it lands after that default.
 o.window({ tag = "floating-window" }, { size = { 920, 560 } })
+
+-- 1Password's unlock prompt renders cut off without both this and the scale
+-- flag in systemd/user/app-com.onepassword.OnePassword@autostart.service.d/.
+o.window("^com\\.onepassword\\.OnePassword$", { tag = "-floating-window", float = true, center = true })
