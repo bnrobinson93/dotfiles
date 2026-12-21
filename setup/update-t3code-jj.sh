@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ "$(uname -s)" != Darwin ]]; then
+  echo "T3 Code (JJ) builds a macOS .app; skipping on $(uname -s)."
+  exit 0
+fi
+
 REPO_URL="https://github.com/trcoffman/t3code.git"
 SRC_DIR="${T3CODE_SRC_DIR:-$HOME/.local/src/t3code}"
 BUILT_APP_NAME="T3 Code (Beta).app"
