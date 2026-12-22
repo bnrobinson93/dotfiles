@@ -224,7 +224,7 @@ run = [
 ]
 
 [tasks."update:t3code"]
-description = "Build and install T3 Code with Jujutsu support from trcoffman/t3code"
+description = "Build and install T3 Code with Jujutsu support from trcoffman/t3code (macOS only)"
 dir = "~/.dotfiles"
 run = "bash setup/update-t3code-jj.sh"
 
