@@ -20,6 +20,10 @@ set -l os (uname)
 if test "$os" = Darwin; and not set -q USE_1PASSWORD_SSH
     set -gx USE_1PASSWORD_SSH 1
 end
+# Work (the Mac) has an OpenAI API key; elsewhere __pi_oneshot defaults to Sonnet.
+if test "$os" = Darwin; and not set -q AI_SUMMARY_MODEL
+    set -gx AI_SUMMARY_MODEL openai/gpt-5.6-luna
+end
 if test "$USE_1PASSWORD_SSH" = 1
     set -l onepassword_ssh_sock (path filter -t socket \
         $HOME/.1password/agent.sock \
