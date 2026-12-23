@@ -160,45 +160,45 @@ sync_local_addenda() {
   done
 }
 
-apply_agent_model_overlays() {
-  local agent model thinking opencode_model src dst
-
-  rm -rf "$agent_overlays_dir"
+agent_model_override() {
   [[ -f "$home_agent_models" ]] || return 0
+  awk -F'\t' -v agent="$1" '$1 == agent && $2 != "" { print $2 "\t" $3; exit }' "$home_agent_models"
+}
 
-  step "apply local agent model overlays from $home_agent_models"
-  mkdir -p "$agent_overlays_dir/opencode" "$agent_overlays_dir/pi" "$opencode_home/agents" "$pi_agent_home/agents"
+render_shared_agents() {
+  local harness root skills src rel rendered dest model thinking
 
-  while IFS=$'\t' read -r agent model thinking; do
-    [[ -n "${agent:-}" && "$agent" != \#* && -n "${model:-}" ]] || continue
-    thinking="${thinking:-}"
+  step "render shared agents and skills for Pi and OpenCode"
+  rm -rf "$agent_overlays_dir"
 
-    src="$script_dir/ai/dot-opencode/agents/$agent.md"
-    if [[ -f "$src" ]]; then
-      opencode_model="$model${thinking:+#$thinking}"
-      dst="$agent_overlays_dir/opencode/$agent.md"
-      awk -v model="$opencode_model" '
-        NR == 1 && /^---$/ { in_fm = 1; print; next }
-        in_fm && /^---$/ { in_fm = 0; print; next }
-        in_fm && /^model:[[:space:]]*/ { print "model: " model; next }
-        { print }
-      ' "$src" >"$dst"
-      ln -sfn "$dst" "$opencode_home/agents/$agent.md"
-    fi
+  for harness in pi opencode; do
+    case "$harness" in
+      pi) root="$pi_agent_home" skills="~/.pi/agent/skills" ;;
+      opencode) root="$opencode_home" skills="~/.config/opencode/skills" ;;
+    esac
 
-    src="$script_dir/ai/dot-pi/agents/$agent.md"
-    if [[ -f "$src" ]]; then
-      dst="$agent_overlays_dir/pi/$agent.md"
-      awk -v model="$model" -v thinking="$thinking" '
-        NR == 1 && /^---$/ { in_fm = 1; print; next }
-        in_fm && /^---$/ { in_fm = 0; print; next }
-        in_fm && /^model:[[:space:]]*/ { print "model: " model; next }
-        in_fm && thinking != "" && /^thinking:[[:space:]]*/ { print "thinking: " thinking; next }
-        { print }
-      ' "$src" >"$dst"
-      ln -sfn "$dst" "$pi_agent_home/agents/$agent.md"
-    fi
-  done <"$home_agent_models"
+    while IFS= read -r src; do
+      rel="${src#"$script_dir/ai/shared/"}"
+      rendered="$agent_overlays_dir/$harness/$rel"
+      dest="$root/$rel"
+      model="" thinking=""
+      if [[ "$rel" == agents/* ]]; then
+        IFS=$'\t' read -r model thinking < <(agent_model_override "$(basename "$rel" .md)")
+      fi
+
+      if [[ -e "$dest" && ! -L "$dest" ]]; then
+        warn "refusing to replace non-symlink: $dest"
+        continue
+      fi
+      mkdir -p "$(dirname "$rendered")" "$(dirname "$dest")"
+      if awk -v harness="$harness" -v skills="$skills" -v model="$model" -v thinking="$thinking" \
+        -f "$script_dir/ai/shared/render.awk" "$src" >"$rendered"; then
+        ln -sfn "$rendered" "$dest"
+      else
+        warn "could not render $rel for $harness"
+      fi
+    done < <(find "$script_dir/ai/shared/agents" "$script_dir/ai/shared/skills" -type f -name '*.md')
+  done
 }
 
 deploy_harnesses() {
@@ -208,25 +208,25 @@ deploy_harnesses() {
   # Codex and Herdr own these mutable files; remove legacy Stow links only.
   try_quiet stow -D -d "$script_dir/ai" -t "$codex_home" dot-codex || true
 
-  # Remove generated/local agent overlays (and legacy profile links) before restowing
-  # so Stow never treats them as foreign conflicts.
+  # Remove rendered links (and legacy profile links) before restowing so Stow never
+  # treats them as foreign conflicts, and a deleted source loses its link.
   for dst_root in "$pi_agent_home" "$opencode_home"; do
-    [[ -d "$dst_root/agents" ]] || continue
     while IFS= read -r -d '' link; do
       case "$(readlink "$link")" in
-        "$agent_overlays_dir/"* | "$home_repo_dir/.agents/"* | */ai/dot-*-profiles/*)
-          rm -f "$link"
-          ;;
+        "$agent_overlays_dir/"* | */ai/dot-*-profiles/*) rm -f "$link" ;;
+        # Under skills/ these are link_local_skills' links, which --scaffold does not restore.
+        "$home_repo_dir/.agents/"*) [[ "$link" == "$dst_root/skills/"* ]] || rm -f "$link" ;;
+        *) prune_managed_ai_link "$link" ;;
       esac
-    done < <(find "$dst_root/agents" -maxdepth 1 -type l -print0 2>/dev/null)
+    done < <(find "$dst_root/agents" "$dst_root/skills" -type l -print0 2>/dev/null)
   done
 
   try stow -R -d "$script_dir/ai" -t "$claude_home" dot-claude || true
-  # Unfolded so generated model overlays and local files sit beside stowed links.
+  # Unfolded so rendered agents and local files sit beside stowed links.
   try stow -R --no-folding -d "$script_dir/ai" -t "$pi_agent_home" dot-pi || true
   try stow -R --no-folding -d "$script_dir/ai" -t "$opencode_home" dot-opencode || true
 
-  apply_agent_model_overlays
+  render_shared_agents
 
   for root in "${harness_roots[@]}"; do
     for link in "$root/AGENTS.md" "$root/CLAUDE.md"; do
