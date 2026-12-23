@@ -23,7 +23,7 @@ jobs:
         # Shebang-sniff so non-bash files in dot-local/bin (python, etc.) are skipped.
         # Severity=error only: keep signal high, avoid style-nit coupling to every script edit.
         run: |
-          mapfile -t files < <(awk 'FNR==1 && /^#!.*(bash|\/sh)/ { print FILENAME }' ./*.sh dot-local/bin/* setup/*.sh setup/*/*.sh ai/dot-pi/scripts/* 2>/dev/null | sort -u)
+          mapfile -t files < <(awk 'FNR==1 && /^#!.*(bash|\/sh)/ { print FILENAME }' ./*.sh dot-local/bin/* setup/*.sh setup/*/*.sh ai/dot-pi/scripts/* ai/shared/*.sh 2>/dev/null | sort -u)
           printf 'checking: %s\n' "${files[@]}"
           shellcheck -S error "${files[@]}"
 
@@ -41,8 +41,12 @@ jobs:
       - name: Agent workflow guard tests
         run: node --test ai/shared/workflow-guards.test.mjs
 
+      - name: Shared agents render for Pi and OpenCode
+        run: bash ai/shared/render.test.sh
+
       - name: Nightly review tests
         run: |
+          bash setup/nightly/failures.test.sh
           bash setup/nightly/reply.test.sh
           bash setup/nightly/questions.test.sh
 
@@ -56,7 +60,7 @@ jobs:
           stow -n -v3 -d ai -t /tmp/claude-root dot-claude >/tmp/claude-stow.log 2>&1
           grep -qF 'LINK: hooks' /tmp/claude-stow.log || { echo "ai/dot-claude would not deploy: LINK: hooks"; exit 1; }
           stow -n -v3 -d ai -t /tmp/pi-root dot-pi >/tmp/pi-stow.log 2>&1
-          for entry in 'LINK: agents' 'LINK: extensions' 'LINK: prompts' 'LINK: skills'; do
+          for entry in 'LINK: extensions' 'LINK: prompts' 'LINK: scripts'; do
             grep -qF "$entry" /tmp/pi-stow.log || { echo "ai/dot-pi would not deploy: $entry"; exit 1; }
           done
 
