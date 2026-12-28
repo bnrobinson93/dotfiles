@@ -65,8 +65,12 @@ personal skills.
   and project memory owns repo facts. `learn-preferences` routes new rules.
 - A skill its upstream publishes goes in `SKILLS` in `update-skills.sh`, not personal or work
   skill directories.
-- `ai/shared/` holds code that Pi extensions and OpenCode plugins import by relative path.
-  It is not stowed: both loaders resolve the import from the symlink's real path.
+- `ai/shared/` holds what Pi and OpenCode have in common, and is not stowed. Extensions and
+  plugins import its code by relative path, resolved from their symlink's real path.
+- Pi and OpenCode agents and workflow skills have one source, `ai/shared/{agents,skills}/`.
+  `mise run setup:ai` renders it for each harness, so an edit is live only after that runs.
+  Wrap text in `{{#pi}}` or `{{#opencode}}` only where the harnesses' capabilities differ;
+  `ai/shared/render.awk` documents the markers.
 - `ai/dot-codex/` files are hand-copied seeds; Codex and Herdr rewrite them in place.
 
 ## Shell startup

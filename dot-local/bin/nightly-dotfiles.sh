@@ -24,7 +24,7 @@
 # PR at a time: if an `ai/nightly-*` PR is already open, the review is skipped.
 #
 # Any hard failure opens a deduplicated GitHub issue (label: nightly-failure) so a
-# broken run is visible without reading the log.
+# broken run is visible without reading the log. The issue closes once the check passes.
 #
 # Logs to ~/opt/log/nightly-dotfiles.log. Scratch prototypes the review builds to
 # validate a tool/alignment suggestion live in ~/opt/nightly-scratch and are NOT
@@ -79,36 +79,13 @@ flock -n 9 || { echo "another run holds the lock; exiting"; exit 0; }
 cd "$DOTFILES" || exit 1
 
 # WARN: source before `jj sync`, or the running script meets a newer version's functions.
+source "$DOTFILES/setup/nightly/failures.sh" || exit 1
 source "$DOTFILES/setup/nightly/reply.sh" || exit 1
 source "$DOTFILES/setup/nightly/questions.sh" || exit 1
 
 # WARN: not `grep -v`, which exits 1 when it filters every line; under pipefail that reads
 # as the command itself failing.
 drop_hints() { sed '/^Hint:/d'; }
-
-# One open issue per failure headline; a reopen or a second copy is just noise.
-alert() {
-  local title="nightly-dotfiles: $1"
-  echo "ALERT: $title"
-  command -v gh >/dev/null 2>&1 || return 0
-  if [ -n "$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number' 2>/dev/null)" ]; then
-    echo "issue already open; not filing another"
-    return 0
-  fi
-  gh issue create --title "$title" --label nightly-failure --body \
-    "$(printf 'Automated failure from nightly-dotfiles.sh on %s at %s.\n\nLast 40 log lines:\n\n```\n%s\n```\n' \
-      "$(hostname)" "$(date -Is)" "$(tail -40 "$LOG")")" 2>&1 | tail -1
-}
-
-# Closes alert()'s issue once its check passes again, so an open issue is a live failure.
-clear_alert() {
-  local title="nightly-dotfiles: $1" number
-  command -v gh >/dev/null 2>&1 || return 0
-  number=$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number' 2>/dev/null)
-  [ -n "$number" ] || return 0
-  echo "CLEARED: $title"
-  gh issue close "$number" --comment "The check passed again on $(hostname) at $(date -Is)." 2>&1 | tail -1
-}
 
 cleanup() {
   cd "$DOTFILES" || return
@@ -121,21 +98,19 @@ cleanup() {
 trap cleanup EXIT
 
 echo "--- jj sync ---"
-if ! jj sync 2>&1 | drop_hints; then
-  alert "jj sync failed on the main checkout"
-fi
+jj sync 2>&1 | drop_hints
+report_check "jj sync failed on the main checkout" $?
 
 # ai/ is stowed out of this working copy, so a conflicted SKILL.md or AGENTS.md reaches
 # every agent on this box as raw conflict markers — the review passes below included.
 # jj records a conflict in the commit and exits 0, so the sync above cannot see one;
 # `resolve --list` is the inverted one, erroring when @ is clean.
-conflict_alert="unresolved conflicts in the main checkout; stowed agent config is serving conflict markers"
+conflicted=0
 if conflict_paths=$(jj resolve --list 2>/dev/null); then
   echo "$conflict_paths"
-  alert "$conflict_alert"
-else
-  clear_alert "$conflict_alert"
+  conflicted=1
 fi
+report_check "unresolved conflicts in the main checkout; stowed agent config is serving conflict markers" "$conflicted"
 
 # Built-ins, not `mise run update`: that task shells out to topgrade, which comes from brew,
 # so on a box without brew it exits 127 and nothing updates. Both are needed — `install`
@@ -163,12 +138,8 @@ if ! mise run stow 2>&1 | sed -E '/^\s+(level|LINK|UNLINK|.* does not need|.* di
 fi
 
 echo "--- verify Claude settings ---"
-settings_alert="Claude settings.json has a stale hook or statusLine entry"
-if "$DOTFILES/update-skills.sh" --verify-claude-settings 2>&1; then
-  clear_alert "$settings_alert"
-else
-  alert "$settings_alert"
-fi
+"$DOTFILES/update-skills.sh" --verify-claude-settings 2>&1
+report_check "Claude settings.json has a stale hook or statusLine entry" $?
 
 echo "--- shell startup benchmark ---"
 # WARN: --warmup is load-bearing. Every mise upgrade above reshims, __cache_gen stamps
@@ -186,20 +157,12 @@ if [ ${#bench_cmds[@]} -gt 0 ] && command -v hyperfine >/dev/null 2>&1; then
   BENCH_RESULTS="$(hyperfine --warmup 3 -N --style basic "${bench_cmds[@]}" 2>&1)"
 fi
 echo "$BENCH_RESULTS"
-bench_alert="shell startup benchmark unavailable (hyperfine or the shells missing)"
-if [ "$BENCH_RESULTS" = unavailable ]; then
-  alert "$bench_alert"
-else
-  clear_alert "$bench_alert"
-fi
+[ "$BENCH_RESULTS" != unavailable ]
+report_check "shell startup benchmark unavailable (hyperfine or the shells missing)" $?
 
 echo "--- questions ---"
-questions_alert="could not read the question threads in GitHub Discussions"
-if questions_load; then
-  clear_alert "$questions_alert"
-else
-  alert "$questions_alert"
-fi
+questions_load
+report_check "could not read the question threads in GitHub Discussions" $?
 OPEN_QUESTIONS=$(questions_for_review)
 grep '^### ' <<<"$OPEN_QUESTIONS" || echo "$OPEN_QUESTIONS"
 
@@ -217,18 +180,18 @@ fi
 
 # Without these the sandbox turns itself off and every Bash call waits on an approval.
 for dep in bwrap socat; do
-  command -v "$dep" >/dev/null 2>&1 && continue
-  alert "review sandbox needs $dep; skipping review"
-  exit 0
+  command -v "$dep" >/dev/null 2>&1
+  missing=$?
+  report_check "review sandbox needs $dep; skipping review" "$missing"
+  [ "$missing" -eq 0 ] || exit 0
 done
 
 echo "--- workspace ---"
 rm -rf "$WORKTREE"
-if ! jj workspace add "$WORKTREE" 2>&1 | drop_hints; then
-  alert "could not create jj workspace"
-  exit 1
-fi
-cd "$WORKTREE" || { alert "jj workspace vanished after creation"; exit 1; }
+jj workspace add "$WORKTREE" 2>&1 | drop_hints && cd "$WORKTREE"
+workspace_status=$?
+report_check "could not create jj workspace" "$workspace_status"
+[ "$workspace_status" -eq 0 ] || exit 1
 
 # mise/config.toml has a [tasks] block, which mise's trust model treats as
 # unsafe (unlike a plain [tools] list), and jj workspaces don't get the
@@ -431,12 +394,12 @@ if [ -z "$summary" ]; then
 fi
 jj describe -m "$summary" 2>&1 | drop_hints
 
-echo "--- push ---"
+echo "--- push $BRANCH ---"
 jj bookmark create "$BRANCH" -r @ 2>&1 | drop_hints
-if ! jj git push -b "$BRANCH" 2>&1 | drop_hints; then
-  alert "jj git push failed for $BRANCH"
-  exit 1
-fi
+jj git push -b "$BRANCH" 2>&1 | drop_hints
+push_status=$?
+report_check "jj git push failed" "$push_status"
+[ "$push_status" -eq 0 ] || exit 1
 
 echo "--- pr ---"
 pr_out=$(gh pr create --head "$BRANCH" --base main \
