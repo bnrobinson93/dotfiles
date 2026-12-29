@@ -4,6 +4,8 @@ return {
   ft = { "markdown", "Avante", "vimwiki", "help", "copilot-chat" },
   opts = {
     file_types = { "markdown", "Avante" },
+    -- The default ● and ○ read as checkboxes next to the round icons below.
+    bullet = { icons = { "◆", "◇" } },
     checkbox = {
       enabled = true,
       unchecked = { icon = " " },
