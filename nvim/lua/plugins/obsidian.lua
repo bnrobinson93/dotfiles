@@ -501,6 +501,16 @@ return {
       { "<M-S-l>", wrap_key("[[", "]]"), desc = "Create Internal Link", mode = { "n", "v" }, buffer = true },
       { "<leader>cb", wrap_key("**", "**"), desc = "Bold", mode = { "n", "v" }, buffer = true },
       { "<leader>ci", wrap_key("_", "_"), desc = "Italics", mode = { "n", "v" }, buffer = true },
+      {
+        "<C-l>",
+        function()
+          -- The public toggle always walks `checkbox.order`, which <CR> already does.
+          require("obsidian.actions")._toggle_checkbox({ " ", "x" })
+        end,
+        desc = "Check/uncheck todo",
+        mode = { "n", "i" },
+        ft = "markdown",
+      },
       { "<F1>", insert_footnote, desc = "Insert footnote", mode = "i", buffer = true },
       { "<leader>xt", "<cmd>Obsidian tags todo<cr>", desc = "Obsidian #todo tags", mode = "n", buffer = true },
     },
