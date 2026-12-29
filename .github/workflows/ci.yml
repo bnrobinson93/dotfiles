@@ -49,6 +49,7 @@ jobs:
           bash setup/nightly/failures.test.sh
           bash setup/nightly/reply.test.sh
           bash setup/nightly/questions.test.sh
+          bash setup/nightly/run.test.sh
 
       - name: Stow ignores do not reach the ai/ payload
         # stow reads .stowrc from the cwd, so the ignore list written for `stow .` also
