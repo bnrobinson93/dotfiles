@@ -208,11 +208,13 @@ echo "--- architecture review ---"
 # invoked as a leading slash command in its own pass rather than via the Skill tool.
 ARCH_REVIEW="$(claude -p \
   "/improve-codebase-architecture Run headless in this JJ workspace: use \`jj log\` instead of \`git log\`, skip writing or opening an HTML file, and stop before the interactive grilling loop. Return the ranked candidates in plain markdown, with the #1 / Top recommendation first and clearly marked. In place of the HTML visuals, give each candidate its before/after diagram as one fenced mermaid flowchart that GitHub can render." \
-  --allowed-tools 'Read,Grep,Glob,Skill,Agent,Bash(jj log:*),Bash(rg:*),Bash(fd:*)' || true)"
-if [ -z "$ARCH_REVIEW" ]; then
+  --allowed-tools 'Read,Grep,Glob,Skill,Agent,Bash(jj log:*),Bash(rg:*),Bash(fd:*)')"
+arch_status=$?
+echo "$ARCH_REVIEW"
+report_check "architecture review failed" "$arch_status"
+if [ "$arch_status" -ne 0 ] || [ -z "$ARCH_REVIEW" ]; then
   ARCH_REVIEW="unavailable"
 fi
-echo "$ARCH_REVIEW"
 
 echo "--- claude review ---"
 # Bash runs sandboxed: writes land only in the workspace, scratch, the shared jj store, and
@@ -353,8 +355,17 @@ review_reply=$({
 } | NIGHTLY_REVIEW=1 claude -p --permission-mode acceptEdits \
   --settings "$REVIEW_SETTINGS" --add-dir "$SCRATCH" \
   --allowed-tools 'Read,Edit,Write,Grep,Glob,Skill,WebSearch,WebFetch')
+review_status=$?
 
 echo "$review_reply"
+report_check "claude review failed" "$review_status"
+if [ "$review_status" -ne 0 ]; then
+  echo "discarding any edits the failed review left:"
+  jj diff --no-pager -s
+  jj abandon @ 2>&1 | drop_hints
+  exit 1
+fi
+
 # Only the named sections: the review tends to restate the summary the describe pass writes.
 pr_notes=$(printf '%s\n' "$review_reply" | reply_notes)
 
@@ -372,7 +383,9 @@ jj diff --no-pager -s
 
 echo "--- describe ---"
 # Same skills `ghpr` feeds its model, loaded by name so the two stay one voice.
-summary=$(jj diff --no-pager --git | head -c 60000 | claude -p \
+# WARN: don't pipe the diff in. `head` cutting a long one short kills jj with SIGPIPE, which
+# pipefail would report as a failed summary.
+summary=$(claude -p \
   "Read this diff to a dotfiles repo and write its PR description for the owner, who has not
    read the diff. Output a Conventional Commits title under 60 chars starting with 'ai: ', a
    blank line, then the description. First load the commit-and-pr and writing-voice skills
@@ -388,8 +401,10 @@ summary=$(jj diff --no-pager --git | head -c 60000 | claude -p \
    gain is not demonstrable, say so instead of inventing one. No preamble.
 
    Reviewer's notes:
-   ${pr_notes:-none}" --allowed-tools Skill 2>/dev/null)
-if [ -z "$summary" ]; then
+   ${pr_notes:-none}" --allowed-tools Skill 2>/dev/null \
+  < <(jj diff --no-pager --git | head -c 60000))
+summary_status=$?
+if [ "$summary_status" -ne 0 ] || [ -z "$summary" ]; then
   summary="ai: nightly dotfiles review"
 fi
 jj describe -m "$summary" 2>&1 | drop_hints
@@ -411,7 +426,9 @@ pr_out=$(gh pr create --head "$BRANCH" --base main \
     printf -- '---\nOpened unattended by nightly-dotfiles.sh on %s; review before merging.\n' "$(hostname)"
   )" \
   2>&1 | tail -3)
+pr_status=$?
 echo "$pr_out"
+report_check "gh pr create failed after the branch was pushed" "$pr_status"
 pr_url=$(printf '%s\n' "$pr_out" | grep -oE 'https://github\.com/[^ ]+/pull/[0-9]+' | tail -1)
 
 [ -z "$pr_url" ] || questions_link "$pr_url" <<<"$pr_notes"
