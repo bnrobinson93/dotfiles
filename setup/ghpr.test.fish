@@ -1,5 +1,6 @@
 #!/usr/bin/env fish
 set -l root (path resolve (status dirname)/..)
+set -p fish_function_path $root/fish/functions
 source $root/fish/functions/ghpr.fish
 
 set -x JJ_CONFIG $root/jj/config.toml
@@ -26,6 +27,20 @@ function check --argument-names name head base range_start
     end
 end
 
+function check_match --argument-names name pattern
+    read -lz output
+    if string match -q -- $pattern (string trim -- "$output" | string collect --allow-empty)
+        echo "ok   $name"
+    else
+        echo "FAIL $name: want '$pattern', got '$output'"
+        set failed 1
+    end
+end
+
+function pushed --argument-names branch
+    __vcs pushed $branch >/dev/null; and echo pushed; or echo unpushed
+end
+
 cd $tmp
 git init -q -b main --bare origin.git
 git init -q -b main work
@@ -40,6 +55,15 @@ git push -q origin main
 
 git switch -q -c feat
 check "plain git branch" feat main main
+pushed feat | check_match "git branch without an upstream" unpushed
+git branch -q --set-upstream-to origin/main
+pushed feat | check_match "git branch level with its upstream" pushed
+string repeat -n 30000 x >big
+git add big
+__vcs diff | check_match "staged diff is capped" '*big*[... diff truncated ...]'
+git commit -q -m big
+pushed feat | check_match "git branch ahead of its upstream" unpushed
+__vcs files main HEAD | check_match "git changed files" big
 git switch -q main
 git branch -q -D feat
 
@@ -75,6 +99,42 @@ printf '[revset-aliases]\n"trunk()" = "develop@origin"\n' >$tmp/develop.toml
 set -x JJ_CONFIG $JJ_CONFIG:$tmp/develop.toml
 jj edit --quiet feat
 check "default branch other than main" feat develop 'trunk()'
+
+set -x JJ_CONFIG $root/jj/config.toml
+# Without colocation jj lists no `@git` line between one bookmark and the next.
+jj git clone --quiet --no-colocate $tmp/origin.git $tmp/clone
+cd $tmp/clone
+jj new --quiet main -m new
+jj bookmark create --quiet fresh loose -r @
+jj bookmark untrack --quiet loose --remote origin
+pushed develop | check_match "pushed bookmark listed above a new one" pushed
+pushed fresh | check_match "new bookmark" unpushed
+pushed loose | check_match "untracked new bookmark listed above a pushed one" unpushed
+echo change >file
+__vcs diff | check_match "working-copy diff" '*file*change*'
+__vcs files main fresh | check_match "jj changed files" file
+
+mkdir $tmp/bin
+printf '#!/bin/sh\nexit 0\n' >$tmp/bin/gh
+printf '#!/bin/sh\nexit 3\n' >$tmp/bin/pi
+chmod +x $tmp/bin/gh $tmp/bin/pi
+set -x PATH $tmp/bin $PATH
+set -x HOME $tmp/home
+ghpr --dry-run -b develop -t custom | check_match "missing skill keeps -t" '*Title: custom*'
+mkdir -p $HOME/.pi/agent/skills/commit-and-pr
+touch $HOME/.pi/agent/skills/commit-and-pr/SKILL.md
+ghpr --dry-run -b develop | check_match "failed Pi falls back to a branch title" '*Title: develop*'
+
+printf '#!/bin/sh\ncat >%s/prompt\nprintf "feat: x\\n\\n---\\nwhy\\n"\n' $tmp >$tmp/bin/pi
+ghpr --desc-only -b fresh | check_match "Pi's title and body reach the preview" '*Title: feat: x*why*'
+check_match "Pi is given files, diff and messages" '*Changed files:*file*+change*Commit Messages*new*' <$tmp/prompt
+
+jj new --quiet develop -m ahead
+jj bookmark move --quiet develop --to @
+pushed develop | check_match "bookmark ahead of origin" unpushed
+
+cd $tmp
+ghpr | check_match "outside a repo" "Error: Not in a git or jj repository"
 
 cd /
 rm -rf $tmp

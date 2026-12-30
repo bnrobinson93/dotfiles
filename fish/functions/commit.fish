@@ -12,24 +12,16 @@ function commit --description 'AI-generated commit message'
         set custom_message $_flag_message
     end
 
-    # Prefer JJ when inside a workspace; otherwise fall back to Git.
-    set -l is_jj false
-    if type -q jj; and jj workspace root >/dev/null 2>&1
-        set is_jj true
-    else if not type -q git; or not git rev-parse --git-dir >/dev/null 2>&1
+    set -l kind (__vcs kind)
+    or begin
         echo "Error: Not in a git or jj repository"
         return 1
     end
 
-    set -l diff_content ""
-    if test "$is_jj" = true
-        set diff_content (jj diff 2>/dev/null | string collect)
-    else
-        set diff_content (git diff --staged 2>/dev/null | string collect)
-    end
+    set -l diff_content (__vcs diff | string collect)
 
     if test -z "$diff_content"
-        if test "$is_jj" = true
+        if test $kind = jj
             echo "Error: No changes in working copy"
         else
             echo "Error: No staged changes. Stage files with: git add <files>"
@@ -44,18 +36,6 @@ function commit --description 'AI-generated commit message'
     else if type -q pi
         echo "✓ Generating commit message..."
 
-        set -l max_diff_bytes 20000
-        set -l truncated_diff $diff_content
-        if test -n "$diff_content"
-            set -l diff_bytes (printf "%s" "$diff_content" | wc -c | string trim)
-            if test "$diff_bytes" -gt "$max_diff_bytes"
-                set truncated_diff (printf "%s" "$diff_content" | head -c $max_diff_bytes | string collect)
-                set truncated_diff "$truncated_diff
-
-[... diff truncated ...]"
-            end
-        end
-
         set -l prompt "Generate a git commit message for these changes.
 
 Rules:
@@ -66,7 +46,7 @@ Rules:
 - Output ONLY the commit message, nothing else
 
 ## Diff
-$truncated_diff"
+$diff_content"
 
         set commit_message (printf "%s" "$prompt" | __pi_oneshot 2>/dev/null | string collect)
 
@@ -135,7 +115,7 @@ $truncated_diff"
         end
     end
 
-    if test "$is_jj" = true
+    if test $kind = jj
         jj commit -m "$commit_message"
     else
         git commit -m "$commit_message"

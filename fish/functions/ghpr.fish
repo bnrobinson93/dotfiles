@@ -23,24 +23,6 @@ function __ghpr_parse_args --no-scope-shadowing
     return 0
 end
 
-function __ghpr_detect_vcs --no-scope-shadowing
-    # JJ first: in agent workspaces the shell hook points GIT_DIR at the main checkout.
-    if type -q jj; and jj workspace root >/dev/null 2>&1
-        set is_jj true
-        echo "✓ Jujutsu repository detected"
-        return 0
-    end
-
-    if type -q git; and git rev-parse --git-dir >/dev/null 2>&1
-        set is_jj false
-        echo "✓ Git repository detected"
-        return 0
-    end
-
-    echo "Error: Not in a git or jj repository"
-    return 1
-end
-
 function __ghpr_resolve_range --no-scope-shadowing
     if test -n "$target_bookmark"
         set current_branch $target_bookmark
@@ -215,19 +197,18 @@ function __ghpr_generate_description --no-scope-shadowing
         set branch_desc (string replace -r '^[A-Z]+-[0-9]+\W?' '' $after_slash | string replace -a "-" " " | string replace -a "_" " ")
     end
 
-    set -l diff_content ""
-    set -l commit_messages ""
-    set -l changed_files ""
-
-    if test "$is_jj" = true
-        set diff_content (jj diff -r "$ancestor_ref..$child_ref" 2>/dev/null | string collect)
-        set commit_messages (jj log -r "$ancestor_ref..$child_ref" -T 'description' --no-graph 2>/dev/null | string collect)
-        set changed_files (jj diff -r "$ancestor_ref..$child_ref" --summary 2>/dev/null | string replace -r '^[A-Z] +' '')
-    else
-        set diff_content (git diff "$ancestor_ref...$child_ref" 2>/dev/null | string collect)
-        set commit_messages (git log "$ancestor_ref..$child_ref" --pretty=format:"%s%n%b" 2>/dev/null | string collect)
-        set changed_files (git diff "$ancestor_ref...$child_ref" --name-only 2>/dev/null)
+    set -l fallback_title (string replace -a -- "-" " " $current_branch | string replace -a -- "_" " ")
+    if test -n "$branch_ticket"
+        set fallback_title (string trim -- "$branch_type: $branch_ticket $branch_desc")
     end
+    set pr_title $custom_title
+    test -n "$pr_title"; or set pr_title $fallback_title
+    set pr_body ""
+    set use_fill false
+
+    set -l diff_content (__vcs diff $ancestor_ref $child_ref | string collect)
+    set -l commit_messages (__vcs log $ancestor_ref $child_ref | string collect)
+    set -l changed_files (__vcs files $ancestor_ref $child_ref | string collect)
 
     if test -z "$diff_content"
         echo "⚠ Warning: No changes detected between '$child_ref' and '$ancestor_ref'"
@@ -257,39 +238,12 @@ function __ghpr_generate_description --no-scope-shadowing
         set writing_voice (__ghpr_read_skill_body $voice_skill | string collect)
     end
 
-    set pr_title ""
-    set pr_body ""
     set -l parsed_title ""
     set -l parsed_body ""
-    set use_fill false
-
-    set pr_title $custom_title
 
     if type -q pi
         echo "✓ Generating PR title and body with Pi..."
 
-        set -l max_diff_bytes 20000
-        set -l max_commit_bytes 8000
-        set -l truncated_diff $diff_content
-        set -l truncated_commit_messages $commit_messages
-
-        set -l diff_bytes (printf "%s" "$diff_content" | wc -c | string trim)
-        if test "$diff_bytes" -gt "$max_diff_bytes"
-            set truncated_diff (printf "%s" "$diff_content" | head -c $max_diff_bytes | string collect)
-            set truncated_diff "$truncated_diff
-
-[... diff truncated ...]"
-        end
-
-        set -l commit_bytes (printf "%s" "$commit_messages" | wc -c | string trim)
-        if test "$commit_bytes" -gt "$max_commit_bytes"
-            set truncated_commit_messages (printf "%s" "$commit_messages" | head -c $max_commit_bytes | string collect)
-            set truncated_commit_messages "$truncated_commit_messages
-
-[... commit messages truncated ...]"
-        end
-
-        set -l changed_files_str (printf "%s\n" $changed_files | string collect)
         set -l prompt "Generate a GitHub PR title and description from the source material below. Follow the authoritative guidance after the source material.
 
 Branch context:
@@ -299,7 +253,7 @@ Branch context:
 - Description hint: $branch_desc
 
 Changed files:
-$changed_files_str
+$changed_files
 
 Recent PR titles:
 $recent_titles
@@ -308,10 +262,10 @@ Repository PR template:
 $template_content
 
 ## Changes
-$truncated_diff
+$diff_content
 
 ## Commit Messages
-$truncated_commit_messages
+$commit_messages
 
 Writing guidance (apply its style to the description):
 $writing_voice
@@ -336,17 +290,9 @@ Do not wrap the output in a code fence. The `---` line is the only separator."
             end
             set pr_body "$parsed_body"
         end
-
-        test $ai_status -eq 0
-        or return 1
     end
 
-    if test -z "$pr_title"
-        if test -n "$branch_ticket"
-            set pr_title (string trim -- "$branch_type: $branch_ticket $branch_desc")
-        else
-            set pr_title (string replace -a -- "-" " " $current_branch | string replace -a -- "_" " ")
-        end
+    if test "$pr_title" = "$fallback_title"
         echo "⚠ Using fallback title: $pr_title"
     end
 
@@ -390,37 +336,11 @@ function __ghpr_preview --no-scope-shadowing
     echo ""
 end
 
-function __ghpr_ensure_pushed --no-scope-shadowing
-    if test "$is_jj" = true
-        set -l escaped_branch (string escape --style=regex -- $current_branch | string replace -a '\-' -)
-        set -l bookmark_block (jj bookmark list --all-remotes 2>/dev/null | grep -A3 -- "^$escaped_branch:")
-        set -l has_origin (echo $bookmark_block | string match -r '@origin:')
-        set -l not_created (echo $bookmark_block | string match -r 'not created yet')
-        if test -z "$has_origin" -o -n "$not_created"
-            echo "Error: Bookmark '$current_branch' has not been pushed to origin."
-            echo "  Push with: jj git push -b $current_branch"
-            return 1
-        end
-    else
-        set -l upstream (git rev-parse --abbrev-ref --symbolic-full-name "@{u}" 2>/dev/null)
-        if test -z "$upstream"
-            echo "Error: Branch '$current_branch' has no upstream. Push with: git push -u origin $current_branch"
-            return 1
-        end
-        if test (count (git log "@{u}..HEAD" --oneline 2>/dev/null)) -gt 0
-            echo "Error: Branch '$current_branch' has unpushed commits. Run: git push"
-            return 1
-        end
-    end
-
-    return 0
-end
-
 function __ghpr_create_pr --no-scope-shadowing
     set -l parsed_title ""
     set -l parsed_body ""
 
-    __ghpr_ensure_pushed
+    __vcs pushed $current_branch
     or return 1
 
     if not __ghpr_generate_description
@@ -555,8 +475,16 @@ function ghpr --description "Create GitHub PR with conventional commit format"
     __ghpr_parse_args $argv
     or return 1
 
-    __ghpr_detect_vcs
-    or return 1
+    switch (__vcs kind)
+        case jj
+            set is_jj true
+            echo "✓ Jujutsu repository detected"
+        case git
+            echo "✓ Git repository detected"
+        case '*'
+            echo "Error: Not in a git or jj repository"
+            return 1
+    end
 
     __ghpr_resolve_range
     or return 1

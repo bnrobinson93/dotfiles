@@ -91,7 +91,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
 
-      - name: ghpr picks the right head and base
+      - name: ghpr and commit read the repo correctly
         run: fish --no-config setup/ghpr.test.fish
 
       - name: Stow did not fold app state into the repo
