@@ -35,7 +35,7 @@ require("default.hypr.toggles")
 -- Little Zen (Zen's link-opening popup) shares the zen class and is told apart
 -- only by its initial title, so it opens on whatever workspace is current.
 o.window({ class = "^zen$", initial_title = "negative:Little Zen" }, { workspace = "1" })
-o.window("^com\\.mitchellh\\.ghostty$", { workspace = "2" })
+-- o.window("^com\\.mitchellh\\.ghostty$", { workspace = "2" })
 o.window("^md\\.obsidian\\.Obsidian$", { workspace = "3" })
 
 -- Web apps that live in the scratchpad. Chromium classes an --app window
