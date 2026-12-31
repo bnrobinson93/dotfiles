@@ -1,4 +1,5 @@
 # Without BASE HEAD, `diff` answers with what `commit` would record.
+# `range BRANCH REVISION BASE`, each possibly empty, prints a PR's head, base and diff start.
 function __vcs --argument-names question
     set -l args $argv[2..]
     set -l kind (__vcs_kind)
@@ -15,6 +16,8 @@ function __vcs --argument-names question
             __vcs_{$kind}_files $args 2>/dev/null
         case pushed
             __vcs_{$kind}_pushed $args
+        case range
+            __vcs_{$kind}_range $args
         case '*'
             echo "__vcs: unknown question '$question'" >&2
             return 2
@@ -69,6 +72,53 @@ function __vcs_jj_pushed --argument-names bookmark
     end
 end
 
+function __vcs_jj_range --argument-names bookmark revision base
+    set -l names 'local_bookmarks.map(|b| b.name() ++ "\n").join("")'
+    set -l head $bookmark
+
+    if test -z "$head" -a -n "$revision"
+        set head (jj log -r "$revision" -T $names --no-graph 2>/dev/null)
+        if test $status -ne 0
+            echo "Error: Revision '$revision' not found" >&2
+            return 1
+        end
+        if test (count $head) -gt 1
+            echo "Error: Revision '$revision' has multiple local bookmarks" >&2
+            echo "  Use -b/--bookmark with one of: "(string join ", " $head) >&2
+            return 1
+        end
+        if test -z "$head"
+            echo "Error: Revision '$revision' has no local bookmark" >&2
+            echo "  Pass -b <bookmark> or create one with: jj bookmark create <name> -r '$revision'" >&2
+            return 1
+        end
+    else if test -z "$head"
+        set head (jj log -r 'closest_bookmark(@)' -T $names --no-graph 2>/dev/null | head -n1)
+        if test -z "$head"
+            echo "Error: No bookmark found. Create one with: jj bookmark create <name>" >&2
+            return 1
+        end
+    end
+
+    if test -n "$base"
+        printf '%s\n' $head $base $base
+        return
+    end
+
+    set -l parent (jj log -r "closest_bookmark($head-)" -T $names --no-graph 2>/dev/null | head -n1)
+    if test -n "$parent"
+        echo "✓ Stacked PR: ancestor '$parent'" >&2
+        printf '%s\n' $head $parent $parent
+        return
+    end
+
+    # A clone sets trunk() to `<default branch>@origin`; unset, jj looks for these three names.
+    set base (jj config get 'revset-aliases."trunk()"' 2>/dev/null | string match -rg '^"?([\w./-]+)"?(?:@\S+)?$')
+    test -n "$base"; or set base (jj log -r 'trunk()' -T 'bookmarks.map(|b| b.name()).join("\n")' --no-graph 2>/dev/null | string match -r '^(?:main|master|trunk)$' | head -n1)
+    test -n "$base"; or set base main
+    printf '%s\n' $head $base 'trunk()'
+end
+
 function __vcs_git_diff --argument-names base head
     if test -n "$base"
         git diff "$base...$head"
@@ -86,12 +136,42 @@ function __vcs_git_files --argument-names base head
 end
 
 function __vcs_git_pushed --argument-names branch
-    if not git rev-parse --verify --quiet "@{u}" >/dev/null 2>&1
+    if not git rev-parse --verify --quiet "$branch@{u}" >/dev/null 2>&1
         echo "Error: Branch '$branch' has no upstream. Push with: git push -u origin $branch"
         return 1
     end
-    if test (count (git log "@{u}..HEAD" --oneline 2>/dev/null)) -gt 0
+    if test (count (git log "$branch@{u}..$branch" --oneline 2>/dev/null)) -gt 0
         echo "Error: Branch '$branch' has unpushed commits. Run: git push"
         return 1
     end
+end
+
+function __vcs_git_range --argument-names branch revision base
+    if test -n "$branch"
+        if not git show-ref --verify --quiet "refs/heads/$branch"
+            echo "Error: Branch '$branch' not found" >&2
+            return 1
+        end
+    else if test -n "$revision"
+        echo "Error: -r/--revision only works in jj repositories" >&2
+        return 1
+    else
+        set branch (git branch --show-current 2>/dev/null)
+        if test -z "$branch"
+            echo "Error: No branch found" >&2
+            return 1
+        end
+    end
+
+    if test -z "$base"
+        if git show-ref --verify --quiet refs/heads/main
+            set base main
+        else if git show-ref --verify --quiet refs/heads/master
+            set base master
+        else
+            set base (git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | string replace refs/remotes/origin/ '')
+            test -n "$base"; or set base main
+        end
+    end
+    printf '%s\n' $branch $base $base
 end

@@ -1,28 +1,19 @@
 #!/usr/bin/env fish
 set -l root (path resolve (status dirname)/..)
 set -p fish_function_path $root/fish/functions
-source $root/fish/functions/ghpr.fish
 
 set -x JJ_CONFIG $root/jj/config.toml
 set -x GIT_CONFIG_GLOBAL /dev/null
 set -g failed 0
 set -l tmp (mktemp -d)
 
-function check --argument-names name head base range_start
-    set -l is_jj (test -d .jj; and echo true; or echo false)
-    set -l target_bookmark ""
-    set -l target_revision ""
-    set -l custom_base ""
-    set -l current_branch ""
-    set -l base_branch ""
-    set -l ancestor_ref ""
-    set -l child_ref ""
-    __ghpr_resolve_range >/dev/null
-    set -l got "$current_branch $base_branch $ancestor_ref"
-    if test "$got" = "$head $base $range_start"
+function check --argument-names name
+    set -l want "$argv[2..]"
+    set -l got (__vcs range 2>/dev/null)
+    if test "$got" = "$want"
         echo "ok   $name"
     else
-        echo "FAIL $name: want '$head $base $range_start', got '$got'"
+        echo "FAIL $name: want '$want', got '$got'"
         set failed 1
     end
 end
@@ -64,8 +55,19 @@ __vcs diff | check_match "staged diff is capped" '*big*[... diff truncated ...]'
 git commit -q -m big
 pushed feat | check_match "git branch ahead of its upstream" unpushed
 __vcs files main HEAD | check_match "git changed files" big
+git push -q -u origin feat
 git switch -q main
-git branch -q -D feat
+git switch -q -c other
+git commit -q --allow-empty -m other
+pushed feat | check_match "pushed git branch that is not checked out" pushed
+pushed other | check_match "unpushed git branch beside it" unpushed
+__vcs range feat | string join ' ' | check_match "git branch asked for by name" "feat main main"
+__vcs range feat "" develop | string join ' ' | check_match "git base asked for by name" "feat develop develop"
+__vcs range nope 2>&1 | check_match "missing git branch" "Error: Branch 'nope' not found"
+__vcs range "" main 2>&1 | check_match "revision in plain git" "Error: -r/--revision only works*"
+git switch -q main
+git branch -q -D feat other
+git push -q origin :feat
 
 jj git init --quiet --colocate
 jj new --quiet 'trunk()' -m feat
@@ -89,9 +91,12 @@ check "local main behind origin" feat main 'trunk()'
 jj new --quiet -m child
 jj bookmark create --quiet child -r @
 check "stacked bookmark" child feat feat
+__vcs range "" feat | string join ' ' | check_match "bookmark found from a revision" "feat main trunk()"
+__vcs range "" nope 2>&1 | check_match "missing revision" "Error: Revision 'nope' not found"
+__vcs range child "" main | string join ' ' | check_match "stacked bookmark with a base asked for" "child main main"
 
 jj new --quiet 'trunk()' -m loose
-check "no bookmark above trunk" "" "" ""
+check "no bookmark above trunk"
 
 git push -q origin 'origin/main:refs/heads/develop'
 jj git fetch --quiet
@@ -128,6 +133,22 @@ ghpr --dry-run -b develop | check_match "failed Pi falls back to a branch title"
 printf '#!/bin/sh\ncat >%s/prompt\nprintf "feat: x\\n\\n---\\nwhy\\n"\n' $tmp >$tmp/bin/pi
 ghpr --desc-only -b fresh | check_match "Pi's title and body reach the preview" '*Title: feat: x*why*'
 check_match "Pi is given files, diff and messages" '*Changed files:*file*+change*Commit Messages*new*' <$tmp/prompt
+
+git clone -q $tmp/origin.git $tmp/plain
+cd $tmp/plain
+git config user.name test
+git config user.email test@example.com
+git switch -q -c feat
+echo from-feat >file
+git add file
+git commit -q -m feat
+git push -q -u origin feat
+git switch -q main
+printf '#!/bin/sh\n[ "$2" = create ] && echo "$@" >%s/gh-args\nexit 0\n' $tmp >$tmp/bin/gh
+echo y | ghpr -b feat >/dev/null
+check_match "PR for a git branch that is not checked out" '*-H feat*' <$tmp/gh-args
+check_match "its description comes from that branch" '*+from-feat*' <$tmp/prompt
+cd $tmp/clone
 
 jj new --quiet develop -m ahead
 jj bookmark move --quiet develop --to @
