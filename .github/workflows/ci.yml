@@ -44,6 +44,9 @@ jobs:
       - name: Shared agents render for Pi and OpenCode
         run: bash ai/shared/render.test.sh
 
+      - name: T3 workflow phase order and retry
+        run: bash ai/shared/t3-flow.test.sh
+
       - name: Nightly review tests
         run: |
           bash setup/nightly/failures.test.sh
