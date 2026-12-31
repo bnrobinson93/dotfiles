@@ -23,91 +23,6 @@ function __ghpr_parse_args --no-scope-shadowing
     return 0
 end
 
-function __ghpr_resolve_range --no-scope-shadowing
-    if test -n "$target_bookmark"
-        set current_branch $target_bookmark
-    else if test "$is_jj" = true
-        if test -n "$target_revision"
-            if not jj log -r "$target_revision" -T 'commit_id.short()' --no-graph >/dev/null 2>&1
-                echo "Error: Revision '$target_revision' not found"
-                return 1
-            end
-
-            set -l revision_bookmarks (jj log -r "$target_revision" -T 'local_bookmarks.map(|b| b.name()).join("\n")' --no-graph 2>/dev/null | string split '\n' | string trim | string match -rv '^$')
-            if test (count $revision_bookmarks) -gt 1
-                echo "Error: Revision '$target_revision' has multiple local bookmarks"
-                echo "  Use -b/--bookmark with one of: "(string join ", " $revision_bookmarks)
-                return 1
-            end
-            if test (count $revision_bookmarks) -eq 0
-                echo "Error: Revision '$target_revision' has no local bookmark"
-                echo "  Pass -b <bookmark> or create one with: jj bookmark create <name> -r '$target_revision'"
-                return 1
-            end
-
-            set current_branch $revision_bookmarks[1]
-        else
-            set current_branch (jj log -r 'closest_bookmark(@)' -T 'local_bookmarks.map(|b| b.name() ++ "\n").join("")' --no-graph 2>/dev/null | head -n1)
-        end
-    else
-        if test -n "$target_revision"
-            echo "Error: -r/--revision only works in jj repositories"
-            return 1
-        end
-        set current_branch (git branch --show-current 2>/dev/null)
-    end
-
-    if test -z "$current_branch"
-        if test "$is_jj" = true
-            echo "Error: No bookmark found. Create one with: jj bookmark create <name>"
-        else
-            echo "Error: No branch found"
-        end
-        return 1
-    end
-
-    if test -n "$custom_base"
-        set base_branch $custom_base
-        set ancestor_ref $custom_base
-    else if test "$is_jj" = true
-        # A clone sets trunk() to `<default branch>@origin`; unset, jj looks for these three names.
-        set base_branch (jj config get 'revset-aliases."trunk()"' 2>/dev/null | string match -rg '^"?([\w./-]+)"?(?:@\S+)?$')
-        test -n "$base_branch"; or set base_branch (jj log -r 'trunk()' -T 'bookmarks.map(|b| b.name()).join("\n")' --no-graph 2>/dev/null | string match -r '^(?:main|master|trunk)$' | head -n1)
-        test -n "$base_branch"; or set base_branch main
-
-        set -l parent_bookmark (jj log -r "closest_bookmark($current_branch-)" \
-            -T 'local_bookmarks.map(|b| b.name()).join("\n")' --no-graph --limit 1 2>/dev/null | head -n1)
-
-        if test -n "$parent_bookmark"
-            set base_branch $parent_bookmark
-            set ancestor_ref $parent_bookmark
-            echo "✓ Stacked PR: ancestor '$parent_bookmark'"
-        else
-            set ancestor_ref 'trunk()'
-        end
-    else
-        if git show-ref --verify --quiet refs/heads/main
-            set base_branch main
-        else if git show-ref --verify --quiet refs/heads/master
-            set base_branch master
-        else
-            set base_branch (git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@')
-            test -n "$base_branch"; or set base_branch main
-        end
-        set ancestor_ref $base_branch
-    end
-
-    if test "$is_jj" = true
-        set child_ref $current_branch
-    else
-        set child_ref HEAD
-    end
-
-    echo "✓ Current "(test "$is_jj" = true; and echo bookmark; or echo branch)": $current_branch"
-    echo "✓ Range: $base_branch → $child_ref"
-    return 0
-end
-
 function __ghpr_find_pr --no-scope-shadowing
     if not type -q gh
         echo "Error: gh (GitHub CLI) not installed"
@@ -206,12 +121,12 @@ function __ghpr_generate_description --no-scope-shadowing
     set pr_body ""
     set use_fill false
 
-    set -l diff_content (__vcs diff $ancestor_ref $child_ref | string collect)
-    set -l commit_messages (__vcs log $ancestor_ref $child_ref | string collect)
-    set -l changed_files (__vcs files $ancestor_ref $child_ref | string collect)
+    set -l diff_content (__vcs diff $ancestor_ref $current_branch | string collect)
+    set -l commit_messages (__vcs log $ancestor_ref $current_branch | string collect)
+    set -l changed_files (__vcs files $ancestor_ref $current_branch | string collect)
 
     if test -z "$diff_content"
-        echo "⚠ Warning: No changes detected between '$child_ref' and '$ancestor_ref'"
+        echo "⚠ Warning: No changes detected between '$current_branch' and '$ancestor_ref'"
     end
 
     set -l template_content ""
@@ -421,7 +336,7 @@ function __ghpr_create_pr --no-scope-shadowing
 
     set -l gh_args pr create --base $base_branch --title "$pr_title"
     test -n "$target_repo"; and set gh_args $gh_args --repo $target_repo
-    if test "$is_jj" = true -o "$pr_head_selector" != "$current_branch"
+    if test "$is_jj" = true -o -n "$target_bookmark" -o "$pr_head_selector" != "$current_branch"
         set gh_args $gh_args -H $pr_head_selector
     end
     if test "$use_fill" = true
@@ -463,7 +378,6 @@ function ghpr --description "Create GitHub PR with conventional commit format"
     set -l current_branch ""
     set -l base_branch ""
     set -l ancestor_ref ""
-    set -l child_ref ""
     set -l target_repo ""
     set -l pr_head_selector ""
     set -l recent_titles ""
@@ -486,8 +400,13 @@ function ghpr --description "Create GitHub PR with conventional commit format"
             return 1
     end
 
-    __ghpr_resolve_range
+    set -l range (__vcs range "$target_bookmark" "$target_revision" "$custom_base")
     or return 1
+    set current_branch $range[1]
+    set base_branch $range[2]
+    set ancestor_ref $range[3]
+    echo "✓ Current "(test "$is_jj" = true; and echo bookmark; or echo branch)": $current_branch"
+    echo "✓ Range: $base_branch → $current_branch"
     set pr_head_selector $current_branch
 
     __ghpr_find_pr
