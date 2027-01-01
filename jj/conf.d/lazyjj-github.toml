@@ -2,7 +2,7 @@
 # https://lazyjj.dev
 #
 # Commands for working with GitHub PRs, including stacked PRs workflow.
-# Requires: gh CLI (https://cli.github.com)
+# Requires: gh CLI (https://cli.github.com); pr-stack-create also needs fish, for __vcs
 #
 # Stacked PRs Workflow:
 #   1. Create multiple commits in your stack, each with a bookmark
@@ -72,15 +72,17 @@ pr-open = ["pr-view", "-w"]
 # =============================================================================
 
 # pr-stack - List all bookmarks in the current stack
-# What: Lists bookmark names in your stack.
+# What: One local bookmark per line, bottom of the stack first, trunk left out.
 # When: Use to see which PRs are in your current stack.
 # Usage: jj pr-stack
 pr-stack = [
   "log",
   "-r",
-  "stack- & mutable() & bookmarks() | trunk()",
+  "stack_bookmarks(stack) & mutable()",
   "-T",
-  "bookmarks.map(|c| c.name()) ++ '\n'",
+  'local_bookmarks.map(|b| b.name() ++ "\n").join("")',
+  "--reversed",
+  "--no-graph",
   "--no-pager",
 ]
 
@@ -92,12 +94,10 @@ pr-stack = [
 pr-stack-create = ["util", "exec", "--", "bash", "-c", """
   set -e
   while read -r bm; do
-    bm_branch=${bm%\\*}
-    base_bm=$(jj log -r "stack- & bookmarks() & heads(::bookmarks(exact:'$bm_branch')- & bookmarks())" -T 'bookmarks' --no-graph --no-pager)
-    base_branch=${base_bm%\\*}
-    jj gh pr edit "$bm_branch" --base "$base_branch" || \
-      jj gh pr create --head "$bm_branch" --base "$base_branch" -w
-  done < <(jj pr-stack --reversed --no-graph | rg -v '^main$')
+    base=$(fish -c '__vcs range $argv[1]' "$bm" | sed -n 2p)
+    jj gh pr edit "$bm" --base "$base" || \
+      jj gh pr create --head "$bm" --base "$base" -w
+  done < <(jj pr-stack)
   """, ""]
 
 # pr-stack-summary - Generate PR stack summary
@@ -112,13 +112,11 @@ pr-stack-summary = ["util", "exec", "--", "bash", "-c", """
   set -e
   echo "## PR Stack"
   echo ""
-  # List bookmarks in reverse order (oldest first)
   while read -r bm; do
-    bm_branch=${bm%\\*}
-    PR_URL=$(jj gh pr view "$bm_branch" --json url -q '.url' 2>/dev/null || echo "no PR")
-    DESC=$(jj log -r "$bm_branch" --no-graph -T 'description.first_line()' | head -1)
-    echo "- [$bm_branch]($PR_URL): $DESC"
-  done < <(jj pr-stack --reversed --no-graph | rg -v '^main$' | tac)
+    PR_URL=$(jj gh pr view "$bm" --json url -q '.url' 2>/dev/null || echo "no PR")
+    DESC=$(jj log -r "$bm" --no-graph -T 'description.first_line()' | head -1)
+    echo "- [$bm]($PR_URL): $DESC"
+  done < <(jj pr-stack)
   """, ""]
 
 # pr-stack-update - Update all PR comments with stack summary
@@ -129,10 +127,9 @@ pr-stack-update = ["util", "exec", "--", "bash", "-c", """
   set -e
   comment=$(jj pr-stack-summary)
   while read -r bm; do
-    bm_branch=${bm%\\*}
     printf '%s\n' "$comment" | \
-      jj gh pr comment --edit-last --create-if-none -F - "$bm_branch"
-  done < <(jj pr-stack --reversed --no-graph | rg -v '^main$')
+      jj gh pr comment --edit-last --create-if-none -F - "$bm"
+  done < <(jj pr-stack)
   """, ""]
 
 # =============================================================================
@@ -198,9 +195,8 @@ pr-stack-md = [
   """
   set -e
   while read -r bm; do
-    bm_branch=${bm%\\*}
-    jj _format_pr "$bm_branch"
-  done < <(jj pr-stack --reversed --no-graph --ignore-working-copy | rg -v '^main$')
+    jj _format_pr "$bm"
+  done < <(jj pr-stack --ignore-working-copy)
   """,
   "",
 ]
