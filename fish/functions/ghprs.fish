@@ -64,9 +64,7 @@ function ghprs --description "Create stacked GitHub PRs with AI bodies via ghpr"
     end
 
     # Bottom-to-top so each PR's parent bookmark already exists as a base.
-    # jj pr-stack emits bookmark names (its template); strip trailing * and trunk.
-    set -l bookmarks (jj pr-stack --reversed --no-graph 2>/dev/null \
-        | string replace -r '\*$' '' | string trim | string match -rv '^(main|master)?$')
+    set -l bookmarks (jj pr-stack)
 
     if test (count $bookmarks) -eq 0
         echo "Error: No stack bookmarks found. Create one with: jj create <name>"

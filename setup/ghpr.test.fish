@@ -2,7 +2,8 @@
 set -l root (path resolve (status dirname)/..)
 set -p fish_function_path $root/fish/functions
 
-set -x JJ_CONFIG $root/jj/config.toml
+set -l jj_config $root/jj/config.toml:$root/jj/conf.d
+set -x JJ_CONFIG $jj_config
 set -x GIT_CONFIG_GLOBAL /dev/null
 set -g failed 0
 set -l tmp (mktemp -d)
@@ -95,7 +96,15 @@ __vcs range "" feat | string join ' ' | check_match "bookmark found from a revis
 __vcs range "" nope 2>&1 | check_match "missing revision" "Error: Revision 'nope' not found"
 __vcs range child "" main | string join ' ' | check_match "stacked bookmark with a base asked for" "child main main"
 
+jj bookmark create --quiet twin -r @
+jj new --quiet -m grandchild
+jj bookmark create --quiet grandchild -r @
+jj edit --quiet child
+jj pr-stack | string join ' ' | check_match "stack lists every bookmark, bottom first" "feat child twin grandchild"
+jj bookmark delete --quiet twin grandchild
+
 jj new --quiet 'trunk()' -m loose
+jj pr-stack | check_match "stack without bookmarks" ""
 check "no bookmark above trunk"
 
 git push -q origin 'origin/main:refs/heads/develop'
@@ -104,8 +113,9 @@ printf '[revset-aliases]\n"trunk()" = "develop@origin"\n' >$tmp/develop.toml
 set -x JJ_CONFIG $JJ_CONFIG:$tmp/develop.toml
 jj edit --quiet feat
 check "default branch other than main" feat develop 'trunk()'
+jj pr-stack | string join ' ' | check_match "stack leaves out a trunk other than main" "feat child"
 
-set -x JJ_CONFIG $root/jj/config.toml
+set -x JJ_CONFIG $jj_config
 # Without colocation jj lists no `@git` line between one bookmark and the next.
 jj git clone --quiet --no-colocate $tmp/origin.git $tmp/clone
 cd $tmp/clone
@@ -156,6 +166,16 @@ pushed develop | check_match "bookmark ahead of origin" unpushed
 
 cd $tmp
 ghpr | check_match "outside a repo" "Error: Not in a git or jj repository"
+
+function ghpr
+    echo "ghpr $argv"
+end
+printf '[revsets]\ngit-sign-on-push = "none()"\n' >$tmp/unsigned.toml
+set -x JJ_CONFIG $jj_config:$tmp/unsigned.toml
+cd $tmp/clone
+jj new --quiet 'trunk()' -m lone
+jj bookmark create --quiet lone -r @
+ghprs 2>/dev/null | check_match "ghprs opens a PR for a lone bookmark on @" '*ghpr -b lone'
 
 cd /
 rm -rf $tmp
